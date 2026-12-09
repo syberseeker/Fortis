@@ -2,8 +2,49 @@
 
 All notable changes to Fortis, traced from the initial commit (2026-09-21)
 to the current build. Each version below is tagged in git (`v0.1.0` …
-`v0.7.0`) at the commit that marks its release. Format loosely follows
+`v0.8.0`) at the commit that marks its release. Format loosely follows
 [Keep a Changelog](https://keepachangelog.com/).
+
+## [0.8.0] — 2026-12-09
+
+### Added
+- **Model-size sweep runner** (`eval/runners/model_sweep.py`): answers the
+  golden QA dataset with every locally downloaded chat tier (smallest
+  first), captures per-call tokens/sec, time-to-first-token and p50/p95
+  latency from `engine.get_last_usage()`, scores replies with the
+  judge-free Stage-A grounding metrics, and writes a size → quality/cost
+  comparison (results.json / results.csv / summary.md / manifest.json).
+  Refuses hash-stub embeddings unless `--allow-stub` (wiring checks only).
+- **Per-run reproducibility manifests**: every eval run directory now gets
+  a `manifest.json` carrying the environment snapshot
+  (`core.telemetry.build_env_manifest`), dataset sha verification, and run
+  metadata (models, RAG level, seed, judge/responder identities). Fail-safe
+  by design: a manifest probe failure never breaks a run.
+- **CI `eval-smoke` job**: after the offline suite passes, CI now runs the
+  evaluation harness end-to-end in stub mode and asserts the emitted
+  artifacts (results.json, results.csv, summary.md, manifest.json and the
+  LIMITATIONS section).
+
+### Fixed
+- **Reranker device detection**: the cross-encoder chose `cuda` based only
+  on the llama.cpp CUDA marker. On machines with a CPU-only torch wheel
+  (torch 2.14.0+cpu on this evaluation box) the first rerank paid a failed
+  CUDA load before falling back to CPU — measured full-level retrieval
+  p50 4.4 s → 7.6 s. `core/rerank.py` now probes
+  `torch.cuda.is_available()` (cached once per process, fail-safe) before
+  selecting CUDA, mirroring the existing embeddings guard.
+
+### Changed
+- Device-resolution tests now exercise the torch-CUDA probe for both the
+  embeddings and reranker paths; suite grew 432 → 439.
+
+### Evaluation notes
+- The evaluation box carries an RTX 5060 but its installed
+  llama-cpp-python is the **CPU wheel** (no CUDA toolkit; the stale
+  `.llama-cuda-ok` marker misled device selection), so the grounding
+  campaign's latency/throughput numbers are CPU-bound. Run manifests record
+  the backend wheel and hardware so GPU and CPU runs cannot be confused;
+  install a CUDA-enabled wheel and toolkit to benchmark GPU offload.
 
 ## [0.7.0] — 2026-10-29
 
