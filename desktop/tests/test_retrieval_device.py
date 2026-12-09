@@ -84,9 +84,11 @@ def _cuda(monkeypatch, value):
 
 
 def _torch(monkeypatch, value):
-    """Controls the torch-CUDA probe; by default tests fake a CUDA-capable
-    torch so the historical can_use_cuda-only scenarios still hold."""
+    """Controls the torch-CUDA probe (embeddings and reranker); by default
+    tests fake a CUDA-capable torch so the historical can_use_cuda-only
+    scenarios still hold."""
     monkeypatch.setattr(embeddings, "_torch_cuda_ok", lambda: value)
+    monkeypatch.setattr(rerank, "_torch_cuda_ok", lambda: value)
 
 
 def _ctor_recording(recorder, make):
@@ -195,6 +197,7 @@ def test_embedding_cpu_load_failure_propagates(fake_st, monkeypatch):
 def test_rerank_cuda_selected_when_available(fake_st, monkeypatch):
     monkeypatch.setattr(rerank, "is_available", lambda: True)
     _cuda(monkeypatch, True)
+    _torch(monkeypatch, True)
     devices = []
     fake_st.CrossEncoder = _ctor_recording(devices, lambda device: _StubEncoder(device))
 
@@ -210,6 +213,7 @@ def test_rerank_cuda_load_failure_falls_back_to_cpu_and_remembers(
 ):
     monkeypatch.setattr(rerank, "is_available", lambda: True)
     _cuda(monkeypatch, True)
+    _torch(monkeypatch, True)
     attempts = []
 
     def ctor(model_name, device):
@@ -233,6 +237,7 @@ def test_rerank_cuda_load_failure_falls_back_to_cpu_and_remembers(
 def test_rerank_cuda_predict_failure_demotes_to_cpu(fake_st, monkeypatch):
     monkeypatch.setattr(rerank, "is_available", lambda: True)
     _cuda(monkeypatch, True)
+    _torch(monkeypatch, True)
     attempts = []
 
     class _PredictBoom(_StubEncoder):

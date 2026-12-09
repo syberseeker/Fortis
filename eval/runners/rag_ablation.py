@@ -315,6 +315,20 @@ def _write_outputs(out_dir, result, manifest_report, log):
             log(f"wrote {writer()}")
         except OSError as exc:
             log(f"warning: could not write {label}: {exc}")
+    from eval.runners.run_manifest import write_run_manifest
+
+    path = write_run_manifest(
+        out_dir,
+        "rag_ablation",
+        {
+            "ks": result.get("ks"),
+            "conditions": [
+                c.get("id") for c in result.get("conditions") or [] if isinstance(c, dict)
+            ],
+        },
+    )
+    if path:
+        log(f"wrote {path}")
 
 
 def main(argv=None):

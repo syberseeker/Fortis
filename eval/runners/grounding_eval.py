@@ -247,6 +247,20 @@ def _write_outputs(out_dir, result, manifest_report, log):
             log("wrote %s" % writer())
         except OSError as exc:
             log("warning: could not write %s: %s" % (label, exc))
+    from eval.runners.run_manifest import write_run_manifest
+
+    backend = result.get("backend") or {}
+    path = write_run_manifest(
+        out_dir,
+        "grounding_eval",
+        {
+            "rag_level": backend.get("rag_level"),
+            "model": backend.get("model"),
+            "dataset_items": result.get("dataset_items"),
+        },
+    )
+    if path:
+        log("wrote %s" % path)
 
 
 def main(argv=None):

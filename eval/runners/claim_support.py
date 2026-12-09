@@ -1259,6 +1259,22 @@ def _write_outputs(out_dir, result, log):
             log("wrote %s" % writer())
         except OSError as exc:
             log("warning: could not write %s: %s" % (label, exc))
+    from eval.runners.run_manifest import write_run_manifest
+
+    backend = result.get("backend") or {}
+    path = write_run_manifest(
+        out_dir,
+        "claim_support",
+        {
+            "judge_model": backend.get("judge_model"),
+            "responder_model": backend.get("responder_model"),
+            "rag_level": backend.get("rag_level"),
+            "stage_a_source": result.get("stage_a_source"),
+            "items_judged": result.get("items_judged"),
+        },
+    )
+    if path:
+        log("wrote %s" % path)
 
 
 def main(argv=None):

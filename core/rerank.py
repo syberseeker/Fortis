@@ -29,10 +29,23 @@ _resolved_device: str = ""
 _cuda_broken: bool = False
 
 
+def _torch_cuda_ok() -> bool:
+    """True only when the installed torch was compiled with CUDA and reports
+    a usable device. Checked before choosing 'cuda' so a CPU-only torch wheel
+    does not pay a failed CUDA load attempt before falling back (measured:
+    full-level retrieval p50 ~4.4 s -> ~7.6 s)."""
+    try:
+        import torch
+
+        return bool(torch.cuda.is_available())
+    except Exception:
+        return False
+
+
 def _resolve_device() -> str:
     """Pick the reranker device once per process. 'cuda' when an NVIDIA GPU
-    is present, else 'cpu'. Downgrades permanently to 'cpu' after a CUDA
-    failure at model load."""
+    is present AND torch reports CUDA usable, else 'cpu'. Downgrades
+    permanently to 'cpu' after a CUDA failure at model load."""
     global _resolved_device, _cuda_broken
     if _resolved_device:
         return _resolved_device
@@ -40,10 +53,12 @@ def _resolve_device() -> str:
     try:
         from engine.hardware import can_use_cuda
 
-        if can_use_cuda() and not _cuda_broken:
+        if can_use_cuda() and _torch_cuda_ok() and not _cuda_broken:
             device = "cuda"
     except Exception:
         device = "cpu"
+    if device == "cpu":
+        logger.info("Reranker running on CPU (no usable CUDA torch)")
     _resolved_device = device
     return device
 

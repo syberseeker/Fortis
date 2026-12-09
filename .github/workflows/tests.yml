@@ -25,3 +25,32 @@ jobs:
         env:
           EMBEDDING_BACKEND: hash-stub
         run: python -m pytest desktop/tests/ -q
+
+  eval-smoke:
+    needs: offline-suite
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+          pip install -r requirements-dev.txt
+      - name: Run eval harness smoke (stub, offline)
+        env:
+          EMBEDDING_BACKEND: hash-stub
+          FORTIS_LLM_BACKEND: stub
+        run: python -m eval.runners.rag_ablation --allow-stub --out "$RUNNER_TEMP/ci-eval-smoke"
+      - name: Verify eval artifacts
+        run: |
+          test -f "$RUNNER_TEMP/ci-eval-smoke/summary.md"
+          test -f "$RUNNER_TEMP/ci-eval-smoke/results.json"
+          test -f "$RUNNER_TEMP/ci-eval-smoke/results.csv"
+          test -f "$RUNNER_TEMP/ci-eval-smoke/manifest.json"
+          grep -q "LIMITATIONS" "$RUNNER_TEMP/ci-eval-smoke/summary.md"
