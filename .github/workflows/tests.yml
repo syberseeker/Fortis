@@ -40,7 +40,7 @@ jobs:
       - name: Install dependencies (harness subset)
         run: |
           python -m pip install --upgrade pip
-          pip install --quiet chromadb rank-bm25
+          pip install --quiet chromadb rank-bm25 pymupdf python-docx python-pptx openpyxl
       - name: Run eval harness smoke (stub, offline)
         env:
           EMBEDDING_BACKEND: hash-stub
