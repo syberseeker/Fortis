@@ -37,16 +37,16 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - name: Install dependencies
+      - name: Install dependencies (harness subset)
         run: |
           python -m pip install --upgrade pip
-          pip install -r requirements.txt
-          pip install -r requirements-dev.txt
+          pip install --quiet chromadb rank-bm25
       - name: Run eval harness smoke (stub, offline)
         env:
           EMBEDDING_BACKEND: hash-stub
           FORTIS_LLM_BACKEND: stub
           RERANK_BACKEND: none
+          ANONYMIZED_TELEMETRY: "False"
         run: python -m eval.runners.rag_ablation --allow-stub --out "$RUNNER_TEMP/ci-eval-smoke"
       - name: Verify eval artifacts
         run: |
