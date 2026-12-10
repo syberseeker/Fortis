@@ -47,36 +47,6 @@ def _add_bullet_slide(prs, heading: str, bullets: list, sub=None):
     return slide
 
 
-def _add_finding_slide(prs, idx: int, finding):
-    slide = prs.slides.add_slide(prs.slide_layouts[1])
-    slide.shapes.title.text = f"Finding {idx}: {finding.title}"
-
-    body = slide.placeholders[1].text_frame
-    body.clear()
-
-    p = body.paragraphs[0]
-    run = p.add_run()
-    run.text = f"Severity: {finding.severity}"
-    run.font.bold = True
-    run.font.color.rgb = SEVERITY_COLORS.get(finding.severity, RGBColor(0, 0, 0))
-
-    if finding.source_file:
-        p2 = body.add_paragraph()
-        p2.text = f"Source: {finding.source_file}"
-
-    if finding.framework and finding.control_id:
-        p3 = body.add_paragraph()
-        p3.text = f"Mapped control: {finding.framework} — {finding.control_id}"
-
-    p4 = body.add_paragraph()
-    p4.text = f"Description: {finding.description}"
-
-    p5 = body.add_paragraph()
-    p5.text = f"Remediation: {finding.remediation}"
-
-    return slide
-
-
 def render_pptx(report: SecurityReport, output_path: str) -> str:
     prs = Presentation()
 

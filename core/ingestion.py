@@ -245,9 +245,3 @@ def chunk_text_enriched(
     if return_meta:
         return enriched, metas
     return enriched
-
-
-def summarize_if_large(text: str, max_tokens: int) -> bool:
-    """Returns True if the document exceeds max_tokens and should be
-    processed via hierarchical summarization instead of flat retrieval."""
-    return count_tokens(text) > max_tokens

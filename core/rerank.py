@@ -17,6 +17,7 @@ import logging
 from functools import lru_cache
 
 from .config import settings
+from .device_runtime import load_with_cuda_fallback, torch_cuda_ok as _torch_cuda_ok
 
 logger = logging.getLogger(__name__)
 
@@ -27,19 +28,6 @@ _RERANK_MAX_FAILURES: int = 2
 
 _resolved_device: str = ""
 _cuda_broken: bool = False
-
-
-def _torch_cuda_ok() -> bool:
-    """True only when the installed torch was compiled with CUDA and reports
-    a usable device. Checked before choosing 'cuda' so a CPU-only torch wheel
-    does not pay a failed CUDA load attempt before falling back (measured:
-    full-level retrieval p50 ~4.4 s -> ~7.6 s)."""
-    try:
-        import torch
-
-        return bool(torch.cuda.is_available())
-    except Exception:
-        return False
 
 
 def _resolve_device() -> str:
@@ -83,18 +71,9 @@ def _load_cross_encoder(device: str):
 
 def _get_cross_encoder():
     device = _resolve_device()
-    try:
-        return _load_cross_encoder(device)
-    except Exception:
-        if device != "cuda":
-            raise
-        _demote_to_cpu()
-        logger.warning(
-            "CUDA cross-encoder load failed (%s); falling back to CPU",
-            device,
-            exc_info=True,
-        )
-        return _load_cross_encoder("cpu")
+    return load_with_cuda_fallback(
+        device, _load_cross_encoder, _demote_to_cpu, logger, "Cross-encoder"
+    )
 
 
 def is_available() -> bool:

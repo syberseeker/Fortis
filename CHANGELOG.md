@@ -5,6 +5,21 @@ to the current build. Each version below is tagged in git (`v0.1.0` …
 `v0.10.1`) at the commit that marks its release. Format loosely follows
 [Keep a Changelog](https://keepachangelog.com/).
 
+## [0.10.2] — 2026-12-10
+
+### Changed
+- **CodeFlow-driven cleanup** (external architecture scan, validated against
+  the full codebase before acting — the scan covered only ~19 of 86 files):
+  - Removed two genuinely dead functions (`summarize_if_large`,
+    `_add_finding_slide` — orphaned by earlier refactors, zero references).
+    CodeFlow's "15 unused functions" was otherwise 13 false positives
+    (private helpers called within their own file, FastAPI route handlers,
+    pytest tests).
+  - Deduplicated the model-loader pattern shared by `core/embeddings.py` and
+    `core/rerank.py` (lru-cache + CUDA fallback + CPU demotion, plus the
+    torch-CUDA probe) into `core/device_runtime.py`; behavior and the test
+    monkeypatch seams are unchanged (46 device/rerank/retrieval tests green).
+
 ## [0.10.1] — 2026-12-10
 
 ### Fixed

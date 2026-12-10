@@ -17,6 +17,7 @@ from functools import lru_cache
 from typing import List
 
 from .config import settings
+from .device_runtime import load_with_cuda_fallback, torch_cuda_ok as _torch_cuda_ok
 
 logger = logging.getLogger(__name__)
 
@@ -24,19 +25,6 @@ _BACKEND = os.getenv("EMBEDDING_BACKEND", "sentence-transformers")
 
 _resolved_device: str = ""
 _cuda_broken: bool = False
-
-
-def _torch_cuda_ok() -> bool:
-    """True only when the installed torch was compiled with CUDA and reports
-    a usable device. Checked before choosing 'cuda' so a CPU-only torch wheel
-    (common on machines with an NVIDIA GPU but the wrong wheel) does not
-    produce a failed model load with a confusing traceback."""
-    try:
-        import torch
-
-        return bool(torch.cuda.is_available())
-    except Exception:
-        return False
 
 
 def _resolve_device() -> str:
@@ -77,18 +65,9 @@ def _load_model(device: str):
 
 def _get_model():
     device = _resolve_device()
-    try:
-        return _load_model(device)
-    except Exception:
-        if device != "cuda":
-            raise
-        _demote_to_cpu()
-        logger.warning(
-            "CUDA embedding model load failed (%s); falling back to CPU",
-            device,
-            exc_info=True,
-        )
-        return _load_model("cpu")
+    return load_with_cuda_fallback(
+        device, _load_model, _demote_to_cpu, logger, "Embedding model"
+    )
 
 
 def _hash_vector(text: str, dim: int = 384) -> List[float]:
