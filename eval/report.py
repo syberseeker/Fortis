@@ -136,6 +136,20 @@ def _ablation_rows(runs):
     return rows
 
 
+def _claim_totals(results):
+    """Claim-level totals, derived from per_item when the aggregate lacks them
+    (older Stage-B runs predate claim-total aggregation)."""
+    totals = {"supported": 0, "unsupported": 0, "not_in_evidence": 0, "unparseable": 0}
+    for entry in results.get("per_item") or []:
+        if not isinstance(entry, dict) or "error" in entry or "skipped" in entry:
+            continue
+        totals["supported"] += int(entry.get("n_supported") or 0)
+        totals["unsupported"] += int(entry.get("n_unsupported") or 0)
+        totals["not_in_evidence"] += int(entry.get("n_not_in_evidence") or 0)
+        totals["unparseable"] += int(entry.get("n_unparseable") or 0)
+    return totals
+
+
 def _claim_rows(runs):
     rows = []
     for run in runs:
@@ -143,13 +157,26 @@ def _claim_rows(runs):
             continue
         agg = run["results"].get("aggregate") or {}
         calibration = run["results"].get("calibration") or {}
+        totals = _claim_totals(run["results"])
+        parseable = (
+            totals["supported"] + totals["unsupported"] + totals["not_in_evidence"]
+        )
+        contradiction = (
+            round(totals["unsupported"] / parseable, 3) if parseable else None
+        )
+        supported_share = (
+            round(totals["supported"] / parseable, 3) if parseable else None
+        )
         rows.append(
             [
                 run["name"],
                 _fmt(_get(agg, "n_items")),
                 _fmt(_get(agg, "mean_claim_support_rate"), 3),
+                _fmt(totals["supported"]) if parseable else "—",
+                _fmt(totals["unsupported"]) if parseable else "—",
+                _fmt(contradiction),
+                _fmt(supported_share),
                 _fmt(_get(agg, "n_judge_failed")),
-                _fmt(_get(agg, "n_unparseable_claims")),
                 _fmt(calibration.get("accuracy"), 3) if calibration.get("ran") else "—",
             ]
         )
@@ -274,14 +301,24 @@ def _generate_markdown(runs, generated_at):
     )
     lines += ["", "## RQ2 — Claim-level grounding (Stage A lexical, Stage B judged)", ""]
     lines += _table(
-        ["run", "items", "mean support rate", "judge failed", "unparseable claims", "calibration acc"],
+        [
+            "run",
+            "items",
+            "mean support rate",
+            "supported claims",
+            "unsupported claims",
+            "contradiction rate",
+            "supported share",
+            "judge failed",
+            "calibration acc",
+        ],
         _claim_rows(runs),
     )
     lines += [
         "",
         "Note: support rate counts advice/recommendation claims as `not_in_evidence` "
-        "by rubric design; the hallucination signal is contradictions, reported in "
-        "each Stage-B run's verdict counts.",
+        "by rubric design; the hallucination signal is the claim-level "
+        "contradiction rate (unsupported claims / parseable claims).",
         "",
         "## RQ3 — Citation correctness & framework mapping",
         "",

@@ -2,8 +2,36 @@
 
 All notable changes to Fortis, traced from the initial commit (2026-09-21)
 to the current build. Each version below is tagged in git (`v0.1.0` …
-`v0.10.1`) at the commit that marks its release. Format loosely follows
+`v0.11.0`) at the commit that marks its release. Format loosely follows
 [Keep a Changelog](https://keepachangelog.com/).
+
+## [0.11.0] — 2026-12-10
+
+### Added
+- **Claim-level contradiction rate in the evaluation report.** RQ2 now
+  derives supported/unsupported claim counts, the contradiction
+  (hallucination) rate (`unsupported ÷ parseable claims`) and supported
+  share from per-item Stage-B counts, alongside the existing item-level
+  support rate — backward compatible with older runs that lack per-item
+  claim counts.
+- **PDF rendering overhaul** (chat exports and assessment reports):
+  - Unicode font registration (DejaVu from matplotlib, already a project
+    dependency) so bullets, em dashes, long control IDs and non-Latin text
+    render — and extract — correctly.
+  - Tables use wrapping paragraph cells with proportional column widths and
+    repeated headers (`LongTable`): long cells no longer clip mid-word
+    (e.g. "CIS Control 1 (Inventory and Control of Enterprise Asse") and
+    tall tables break cleanly across pages.
+  - Code blocks wrap via `XPreformatted` plus hard line wrapping instead of
+    the unsupported `<pre>` tag; ordered lists keep their original start
+    number; `---` separators render as rules; PDF metadata is set.
+  - Assessment-report PDFs now escape every model-derived string — a
+    finding containing `<` or `&` previously crashed or mangled the
+    renderer — and the 50-character title truncation is gone; severity
+    stays colored inside wrapping cells.
+- 6 extraction-based PDF regression tests (pymupdf): wrapped table cells
+  without truncation, literal markup, ordered-list start numbers, code
+  wrapping, em-dash round-trip; suite grew 444 → 450.
 
 ## [0.10.2] — 2026-12-10
 

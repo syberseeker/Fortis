@@ -9,8 +9,8 @@ Fortis is a fully local AI cybersecurity advisory desktop application for
 security assessments, document reviews, configuration analysis, and consulting
 workflows.
 
-**Current version: 0.10.2** — see [CHANGELOG.md](CHANGELOG.md) for the full
-development history. Stable releases are tagged `v0.1.0` … `v0.10.2`.
+**Current version: 0.11.0** — see [CHANGELOG.md](CHANGELOG.md) for the full
+development history. Stable releases are tagged `v0.1.0` … `v0.11.0`.
 
 Upload policies, configurations, source code, logs, architecture documents,
 or other security evidence and interact with a locally running AI advisor
@@ -145,6 +145,7 @@ there are no telemetry or cloud calls.
 
 | Version | Date | Highlights |
 |---|---|---|
+| 0.11.0 | 2026-12-10 | PDF rendering overhaul (wrapping tables, Unicode fonts, safe escaping) + claim-level contradiction rate in the eval report |
 | 0.10.2 | 2026-12-10 | CodeFlow-driven cleanup: dead functions removed, embeddings/reranker loader pattern deduplicated into `core/device_runtime.py` |
 | 0.10.1 | 2026-12-10 | Fix guardrail false refusals for framework shorthand (CIS v8.1, ISO/IEC 27001, PCI DSS 4.0, CVE/CWE/CMMC) |
 | 0.10.0 | 2026-12-10 | Chat UI refresh: refined-steel theme, avatar/time turns, copy & stop actions, citation pills, engagement action menu, dialog and status fixes |

@@ -72,6 +72,10 @@ def _fixture_runs(root):
                     "judge_failed": 0,
                 },
             },
+            "per_item": [
+                {"id": "a", "n_supported": 1, "n_unsupported": 1, "n_not_in_evidence": 4, "n_unparseable": 0},
+                {"id": "b", "n_supported": 2, "n_unsupported": 0, "n_not_in_evidence": 6, "n_unparseable": 0},
+            ],
             "calibration": {"ran": True, "accuracy": 0.9},
             "citation_aggregate": {
                 "mean_attribution_rate": 0.5,
@@ -132,6 +136,8 @@ def test_build_report_covers_all_research_questions(tmp_path):
         assert heading in text, heading
     assert "basic" in text
     assert "0.5" in text
+    assert "0.071" in text
+    assert "0.214" in text
     assert "yes" in text
     assert os.path.isfile(result["report_csv"])
     with open(result["report_csv"], encoding="utf-8") as fh:

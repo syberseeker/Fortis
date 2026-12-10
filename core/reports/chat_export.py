@@ -102,9 +102,16 @@ def parse_reply_blocks(md_text: str):
         elif ttype == "hr":
             blocks.append({"type": "hr"})
         elif ttype in ("bullet_list_open", "ordered_list_open"):
+            start = 1
+            if ttype == "ordered_list_open":
+                try:
+                    start = int(tok.attrGet("start") or 1)
+                except (TypeError, ValueError):
+                    start = 1
             new_list = {
                 "type": "bullet_list" if ttype == "bullet_list_open" else "ordered_list",
                 "items": [],
+                "start": start,
             }
             blocks.append(new_list)
             if current_list is not None:
@@ -242,70 +249,71 @@ def _esc(text: str) -> str:
 def render_reply_pdf(md_text: str, output_path: str, title: str = "") -> str:
     _require_text(md_text)
     from reportlab.lib.pagesizes import LETTER
-    from reportlab.lib.styles import getSampleStyleSheet, ParagraphStyle
+    from reportlab.lib.styles import ParagraphStyle
     from reportlab.lib.units import inch
     from reportlab.lib import colors
     from reportlab.platypus import (
-        SimpleDocTemplate, Paragraph, Spacer, ListFlowable, ListItem, Table, TableStyle
+        SimpleDocTemplate, Paragraph, Spacer, ListFlowable, ListItem, XPreformatted
+    )
+
+    from .pdf_common import (
+        cell_style, escape, font_family, hr_flowable, make_table, style_sheet,
+        wrap_code_lines,
     )
 
     blocks = parse_reply_blocks(md_text)
-    doc = SimpleDocTemplate(output_path, pagesize=LETTER,
-                            topMargin=0.9 * inch, bottomMargin=0.9 * inch)
-    ss = getSampleStyleSheet()
+    fonts = font_family()
+    ss = style_sheet()
     ss.add(ParagraphStyle(name="CenterTitle", parent=ss["Title"], alignment=1))
     ss.add(ParagraphStyle(name="CenterSub", parent=ss["Normal"], alignment=1,
                           textColor=colors.HexColor("#5D6D7E"), fontSize=13))
-    ss.add(ParagraphStyle(name="Mono", parent=ss["Code"], fontName="Courier", fontSize=9))
+    ss.add(ParagraphStyle(name="Mono", parent=ss["Code"],
+                          fontName=fonts["mono"], fontSize=9, leading=11,
+                          wordWrap="CJK"))
+    table_cell = cell_style(ss["BodyText"])
+
+    doc = SimpleDocTemplate(output_path, pagesize=LETTER,
+                            topMargin=0.8 * inch, bottomMargin=0.8 * inch,
+                            leftMargin=0.9 * inch, rightMargin=0.9 * inch,
+                            title=title or "", author="Fortis")
 
     story = []
     if title:
-        story.append(Paragraph(_esc(title), ss["CenterTitle"]))
-        story.append(Paragraph(f"Chat export — {_export_date()}", ss["CenterSub"]))
+        story.append(Paragraph(escape(title), ss["CenterTitle"]))
+        story.append(Paragraph(f"Chat export \u2014 {_export_date()}", ss["CenterSub"]))
         story.append(Spacer(1, 0.3 * inch))
 
     for block in blocks:
         btype = block["type"]
         if btype == "heading":
-            story.append(Paragraph(_esc(block["text"]), ss[f"Heading{min(block['level'], 4)}"]))
+            story.append(Paragraph(escape(block["text"]), ss[f"Heading{min(block['level'], 4)}"]))
             story.append(Spacer(1, 0.08 * inch))
         elif btype == "paragraph":
-            story.append(Paragraph(_esc(block["text"]), ss["BodyText"]))
+            story.append(Paragraph(escape(block["text"]), ss["BodyText"]))
             story.append(Spacer(1, 0.1 * inch))
         elif btype in ("bullet_list", "ordered_list"):
-            items = [ListItem(Paragraph(_esc(item), ss["BodyText"])) for item in block["items"]]
-            bullet_type = "bullet" if btype == "bullet_list" else "1"
-            story.append(ListFlowable(items, bulletType=bullet_type))
+            items = [ListItem(Paragraph(escape(item), ss["BodyText"])) for item in block["items"]]
+            if btype == "bullet_list":
+                story.append(ListFlowable(
+                    items, bulletType="bullet", leftIndent=14,
+                    bulletFontName=fonts["regular"],
+                ))
+            else:
+                story.append(ListFlowable(
+                    items, bulletType="1", start=block.get("start", 1),
+                    leftIndent=14, bulletFontName=fonts["regular"],
+                ))
             story.append(Spacer(1, 0.1 * inch))
         elif btype == "code_block":
-            code = "<br/>".join(_esc(line) for line in block["text"].splitlines() or [""])
-            story.append(Paragraph(f'<pre fontName="Courier" fontSize="9">{code}</pre>', ss["Mono"]))
+            story.append(XPreformatted(escape(wrap_code_lines(block["text"])), ss["Mono"]))
             story.append(Spacer(1, 0.1 * inch))
         elif btype == "table":
-            data = []
-            if block["header"]:
-                data.append([_esc(cell) for cell in block["header"]])
-            for row in block["rows"]:
-                data.append([_esc(cell) for cell in row])
-            if data:
-                ncols = max(len(r) for r in data)
-                data = [r + [""] * (ncols - len(r)) for r in data]
-                available = 6.7 * inch
-                table = Table(data, colWidths=[available / ncols] * ncols)
-                style = [
-                    ("GRID", (0, 0), (-1, -1), 0.5, colors.grey),
-                    ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
-                    ("FONTSIZE", (0, 0), (-1, -1), 9),
-                    ("FONTNAME", (0, 0), (-1, -1), "Helvetica"),
-                ]
-                if block["header"]:
-                    style.append(("BACKGROUND", (0, 0), (-1, 0), colors.lightgrey))
-                    style.append(("FONTNAME", (0, 0), (-1, 0), "Helvetica-Bold"))
-                table.setStyle(TableStyle(style))
+            table = make_table(block["header"], block["rows"], 6.7 * inch, table_cell)
+            if table is not None:
                 story.append(table)
                 story.append(Spacer(1, 0.15 * inch))
         elif btype == "hr":
-            story.append(Spacer(1, 0.12 * inch))
+            story.append(hr_flowable())
 
     doc.build(story)
     return output_path
