@@ -46,6 +46,7 @@ jobs:
         env:
           EMBEDDING_BACKEND: hash-stub
           FORTIS_LLM_BACKEND: stub
+          RERANK_BACKEND: none
         run: python -m eval.runners.rag_ablation --allow-stub --out "$RUNNER_TEMP/ci-eval-smoke"
       - name: Verify eval artifacts
         run: |
