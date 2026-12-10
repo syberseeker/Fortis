@@ -5,6 +5,45 @@ to the current build. Each version below is tagged in git (`v0.1.0` …
 `v0.8.0`) at the commit that marks its release. Format loosely follows
 [Keep a Changelog](https://keepachangelog.com/).
 
+## [Unreleased]
+
+### Changed
+- **UI refresh — "refined steel"**: three-surface depth system, hairline
+  borders, a single steel-blue accent reserved for primary actions and focus,
+  and a tighter 760px reading measure. Conversation turns now have a
+  monogram/logo anchor with timestamps, user turns are right-aligned, and
+  answers sit on a raised panel.
+- Assistant replies gain a hover/touch action row (Copy first, export formats
+  behind a menu), code blocks get a language header with per-block Copy, and
+  framework citations such as `[CIS_CONTROLS CIS-10 (CIS Controls v8.1)]`
+  render as compact citation pills instead of raw brackets.
+- Sidebar engagements are grouped Active/Closed with a contextual `⋯` menu
+  (Open / Export / Close / Delete); the export glyph that rendered as an empty
+  square is replaced with a real icon, and the footer is reduced to one
+  primary action. The topbar now shows client over engagement name with a
+  document count and an explicit model-status chip.
+- Composer is a single focus-ringed shell with the analyst mode as a labelled
+  chip, an inline Send↔Stop control (streaming can be aborted), and keyboard
+  hints outside the placeholder. Transient status moved to a toast above the
+  composer; `#status-line` remains as the screen-reader live region.
+- Model picker: "Chat & analysis" no longer renders empty (tier roles use
+  `chat`, not `general`), the active tier is highlighted, and the topbar chip
+  shows the active model label.
+
+### Fixed
+- Cold start left the topbar reading "No engagement selected" while an
+  engagement was active; `loadEngagements()` now refreshes the title block
+  after resolving the active engagement.
+- `Close engagement` and the empty-state suggestion cards were actionable
+  with no engagement selected; both now disable or route to the new-engagement
+  flow instead of failing at the window edge.
+- Clearing chat and closing an engagement used native `confirm()` dialogs;
+  both now use the app's own confirm dialog with focus and Escape handling.
+- Dialogs rendered in the top-left corner because the global `margin: 0`
+  reset overrode native `<dialog>` centering.
+- Engagement cards no longer nest buttons inside `role="button"`; the card
+  action moved to a real button plus a contextual menu.
+
 ## [0.9.0] — 2026-12-10
 
 ### Added
