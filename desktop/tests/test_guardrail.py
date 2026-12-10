@@ -37,6 +37,20 @@ def test_detection_matrix():
     assert not guardrail.is_cybersecurity_related("hello")
 
 
+def test_framework_shorthand_is_in_scope():
+    """Regression: 'CIS v8.1' was refused because the gate only accepted
+    'CIS Controls'; versioned names and ID formats must pass."""
+    assert guardrail.is_cybersecurity_related("What can you tell about CIS v8.1?")
+    assert guardrail.is_cybersecurity_related("CIS benchmarks for Windows Server")
+    assert guardrail.is_cybersecurity_related("ISO/IEC 27001 Annex A controls")
+    assert guardrail.is_cybersecurity_related("PCI DSS 4.0 requirements")
+    assert guardrail.is_cybersecurity_related("SOC 2 Type II evidence")
+    assert guardrail.is_cybersecurity_related("CVE-2024-1234 triage")
+    assert guardrail.is_cybersecurity_related("CWE-79 mitigation")
+    assert guardrail.is_cybersecurity_related("CMMC Level 2 readiness")
+    assert guardrail.is_cybersecurity_related("COBIT governance objectives")
+
+
 def test_non_latin_scripts_are_not_hard_refused():
     """The keyword list is English-only; CJK/Arabic input must not be
     keyword-refused (the persona handles those languages)."""

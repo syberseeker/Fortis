@@ -2,8 +2,20 @@
 
 All notable changes to Fortis, traced from the initial commit (2026-09-21)
 to the current build. Each version below is tagged in git (`v0.1.0` …
-`v0.10.0`) at the commit that marks its release. Format loosely follows
+`v0.10.1`) at the commit that marks its release. Format loosely follows
 [Keep a Changelog](https://keepachangelog.com/).
+
+## [0.10.1] — 2026-12-10
+
+### Fixed
+- **Topic guardrail falsely refused framework questions.** The deterministic
+  keyword gate only recognized "CIS Controls", so a legitimate question like
+  *"What can you tell about CIS v8.1?"* was answered with the off-topic
+  refusal before the model ever ran. Bare framework acronyms and
+  versioned/qualified forms (CIS v8.1, ISO/IEC 27001, PCI DSS 4.0,
+  SOC 2 Type II, COBIT, CMMC) plus CVE/CWE/CAPEC identifiers are now in
+  scope; a regression test pins the matrix, and genuinely off-topic messages
+  (cooking, sports, jokes) still refuse. Suite 443 → 444.
 
 ## [0.10.0] — 2026-12-10
 
