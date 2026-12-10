@@ -9,8 +9,8 @@ Fortis is a fully local AI cybersecurity advisory desktop application for
 security assessments, document reviews, configuration analysis, and consulting
 workflows.
 
-**Current version: 0.8.1** — see [CHANGELOG.md](CHANGELOG.md) for the full
-development history. Stable releases are tagged `v0.1.0` … `v0.8.1`.
+**Current version: 0.9.0** — see [CHANGELOG.md](CHANGELOG.md) for the full
+development history. Stable releases are tagged `v0.1.0` … `v0.9.0`.
 
 Upload policies, configurations, source code, logs, architecture documents,
 or other security evidence and interact with a locally running AI advisor
@@ -145,6 +145,7 @@ there are no telemetry or cloud calls.
 
 | Version | Date | Highlights |
 |---|---|---|
+| 0.9.0 | 2026-12-10 | Paper-ready evaluation report (`eval/report.py`): per-RQ tables, CSV, figures, reproducibility panel |
 | 0.8.1 | 2026-12-10 | Model catalog refresh: Qwen3.5-9B flagship tier, Gemma 4 E4B challenger, Llama-3.2-3B tier retired |
 | 0.8.0 | 2026-12-09 | Model-size sweep runner, per-run manifests, CI eval-smoke job, reranker device fix (torch-CUDA probe) |
 | 0.7.0 | 2026-10-29 | Stage B eval: LLM-judged claim support over stored replies, judge-isolation bias guard, calibration gate, Stage A↔B correlation |

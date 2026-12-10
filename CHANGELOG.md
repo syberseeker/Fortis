@@ -5,6 +5,22 @@ to the current build. Each version below is tagged in git (`v0.1.0` …
 `v0.8.0`) at the commit that marks its release. Format loosely follows
 [Keep a Changelog](https://keepachangelog.com/).
 
+## [0.9.0] — 2026-12-10
+
+### Added
+- **Paper-ready evaluation report** (`eval/report.py`): scans `eval/runs/`,
+  loads every run's `results.json` (plus `manifest.json` when present), and
+  emits a consolidated `report.md`, tidy `report.csv`, and matplotlib figures
+  grouped by research question — RQ1 RAG ablation (quality vs latency), RQ2
+  claim-level grounding, RQ3 citation correctness & framework mapping, RQ4
+  abstention, RQ5 model-size effects, and an RQ6 reproducibility panel
+  (backend wheel, hardware, seed, dataset-manifest verification per run).
+  Deterministic given a fixed timestamp, offline, tolerant of legacy runs
+  without manifests, and fail-safe on figure rendering.
+- 4 offline tests for the aggregator (all four run kinds, determinism,
+  empty-run-directory handling, malformed-run skipping); `eval/reports/` is
+  gitignored like `eval/runs/`.
+
 ## [0.8.1] — 2026-12-10
 
 ### Changed
