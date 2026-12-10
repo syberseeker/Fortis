@@ -12,11 +12,10 @@ from server.app import app
 
 # ---- Catalog shape tests ----------------------------------------------------
 
-def test_tiers_catalog_has_all_nine_ids():
+def test_tiers_catalog_has_all_expected_ids():
     from engine.model_manager import TIERS
-    expected_ids = {"0.8b", "2b", "4b", "3b-llama", "1.5b-coder", "3b-coder", "8b-llama", "7b-coder", "7b-r1"}
+    expected_ids = {"0.8b", "2b", "4b", "4b-gemma", "9b", "1.5b-coder", "3b-coder", "8b-llama", "7b-coder", "7b-r1"}
     assert set(TIERS.keys()) == expected_ids
-    assert "9b" not in TIERS
 
 
 def test_tiers_catalog_entry_keys():
@@ -50,17 +49,18 @@ def test_tiers_catalog_q3_quant_for_high_tiers():
 def test_tiers_catalog_n_ctx_values():
     from engine.model_manager import TIERS
     assert TIERS["8b-llama"]["n_ctx"] == 12288
+    assert TIERS["9b"]["n_ctx"] == 12288
     assert TIERS["7b-coder"]["n_ctx"] == 12288
-    for tier_id in ["0.8b", "2b", "4b", "3b-llama", "1.5b-coder", "3b-coder", "7b-r1"]:
+    for tier_id in ["0.8b", "2b", "4b", "4b-gemma", "1.5b-coder", "3b-coder", "7b-r1"]:
         assert TIERS[tier_id]["n_ctx"] == 8192, f"Tier {tier_id} should have n_ctx=8192"
 
 
 # ---- suggest_tiers matrix tests ---------------------------------------------
 
 @pytest.mark.parametrize("ram_gb,vram_gb,has_nvidia,expected", [
-    (32.0, 8.0, True, {"chat": "8b-llama", "grc": "8b-llama", "code": "7b-coder", "osint": "7b-r1", "cti": "8b-llama"}),
+    (32.0, 8.0, True, {"chat": "9b", "grc": "9b", "code": "7b-coder", "osint": "7b-r1", "cti": "9b"}),
     (16.0, 4.0, True, {"chat": "4b", "grc": "4b", "code": "3b-coder", "osint": "4b", "cti": "4b"}),
-    (16.0, 2.0, True, {"chat": "2b", "grc": "3b-llama", "code": "3b-coder", "osint": "2b", "cti": "2b"}),
+    (16.0, 2.0, True, {"chat": "2b", "grc": "2b", "code": "3b-coder", "osint": "2b", "cti": "2b"}),
     (8.0, 0.0, False, {"chat": "2b", "grc": "2b", "code": "1.5b-coder", "osint": "2b", "cti": "2b"}),
     (4.0, 0.0, False, {"chat": "0.8b", "grc": "0.8b", "code": "1.5b-coder", "osint": "0.8b", "cti": "0.8b"}),
 ])
@@ -144,7 +144,9 @@ def test_tier_status_matches_unsloth_filenames(temp_models_dir, monkeypatch):
         ("Qwen3.5-4B-Q4_K_M.gguf", "4b"),
         ("Qwen3.5-2B-Q4_K_M.gguf", "2b"),
         ("Qwen3.5-0.8B-Q4_K_M.gguf", "0.8b"),
-        ("Llama-3.2-3B-Q4_K_M.gguf", "3b-llama"),
+        ("Qwen3.5-9B-Q4_K_M.gguf", "9b"),
+        ("gemma-4-E4B-it-Q4_K_M.gguf", "4b-gemma"),
+        ("Llama-3.2-3B-Q4_K_M.gguf", "custom"),
         ("Qwen2.5-Coder-3B-Instruct-Q4_K_M.gguf", "3b-coder"),
         ("Qwen2.5-Coder-1.5B-Instruct-Q4_K_M.gguf", "1.5b-coder"),
     ]

@@ -9,8 +9,8 @@ Fortis is a fully local AI cybersecurity advisory desktop application for
 security assessments, document reviews, configuration analysis, and consulting
 workflows.
 
-**Current version: 0.8.0** — see [CHANGELOG.md](CHANGELOG.md) for the full
-development history. Stable releases are tagged `v0.1.0` … `v0.8.0`.
+**Current version: 0.8.1** — see [CHANGELOG.md](CHANGELOG.md) for the full
+development history. Stable releases are tagged `v0.1.0` … `v0.8.1`.
 
 Upload policies, configurations, source code, logs, architecture documents,
 or other security evidence and interact with a locally running AI advisor
@@ -60,7 +60,11 @@ attach a document (📎) → chat.
 | 0.8B | ~1.0 GB | anything |
 | 2B | ~2.7 GB | 8 GB RAM |
 | 4B *(default)* | ~3.4 GB | 4 GB+ VRAM or 16 GB RAM |
-| 8B | ~3.9 GB | 5.5 GB+ VRAM |
+| 9B | ~5.3 GB | 6 GB+ VRAM |
+
+Specialist tiers for code review (Qwen2.5-Coder 1.5B/3B/7B) and OSINT/CTI
+reasoning (DeepSeek-R1 Distill 7B) are available in the Model dialog, plus a
+**Gemma 4 E4B** challenger tier (4.6 GB) for side-by-side comparison.
 
 ## RAG modes
 
@@ -141,6 +145,7 @@ there are no telemetry or cloud calls.
 
 | Version | Date | Highlights |
 |---|---|---|
+| 0.8.1 | 2026-12-10 | Model catalog refresh: Qwen3.5-9B flagship tier, Gemma 4 E4B challenger, Llama-3.2-3B tier retired |
 | 0.8.0 | 2026-12-09 | Model-size sweep runner, per-run manifests, CI eval-smoke job, reranker device fix (torch-CUDA probe) |
 | 0.7.0 | 2026-10-29 | Stage B eval: LLM-judged claim support over stored replies, judge-isolation bias guard, calibration gate, Stage A↔B correlation |
 | 0.6.2 | 2026-10-28 | Cross-encoder reranking becomes opt-in (golden-set ablation shows it lowers recall); `full` = LLM condensation tier |

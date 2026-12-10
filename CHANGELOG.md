@@ -5,6 +5,25 @@ to the current build. Each version below is tagged in git (`v0.1.0` …
 `v0.8.0`) at the commit that marks its release. Format loosely follows
 [Keep a Changelog](https://keepachangelog.com/).
 
+## [0.8.1] — 2026-12-10
+
+### Changed
+- **Model catalog refresh** (surveyed against Hugging Face, December 2026):
+  - New **`9b` flagship tier**: Qwen3.5-9B Q4_K_M (~5.3 GB, 12k context,
+    chat/grc/cti). Hardware suggestions now pick it at ≥6 GB VRAM —
+    replacing the Q3-quantized Llama-3.1-8B as the recommended tier; the 8B
+    tier remains selectable for existing installs.
+  - New **`4b-gemma` challenger tier**: Gemma 4 E4B Q4_K_M (~4.6 GB,
+    chat/grc), shipped for side-by-side comparison through the model-sweep
+    harness; validated with a load + generation smoke on the shipped
+    llama.cpp build.
+  - Retired the **`3b-llama`** tier (Llama-3.2-3B, 2024): its roles are
+    covered by the Qwen3.5-2B/4B tiers; GGUF files already on disk keep
+    working and show as "custom" in the picker.
+- Tier tests and the hardware-suggestion matrix updated to the new catalog;
+  README tier table refreshed (9B row; specialist and challenger tiers
+  documented).
+
 ## [0.8.0] — 2026-12-09
 
 ### Added

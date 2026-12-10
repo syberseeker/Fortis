@@ -172,9 +172,9 @@ def suggest_tiers(hw: Hardware) -> Dict[str, str]:
     """Picks model tier ids for each role based on hardware.
     
     Matrix:
-    - vram_gb >= 5.5  -> {"chat": "8b-llama", "grc": "8b-llama", "code": "7b-coder", "osint": "7b-r1", "cti": "8b-llama"}
+    - vram_gb >= 6.0  -> {"chat": "9b", "grc": "9b", "code": "7b-coder", "osint": "7b-r1", "cti": "9b"}
     - vram_gb >= 3.5  -> {"chat": "4b", "grc": "4b", "code": "3b-coder", "osint": "4b", "cti": "4b"}
-    - vram_gb >= 1.8 or ram_gb >= 16 -> {"chat": "2b", "grc": "3b-llama", "code": "3b-coder", "osint": "2b", "cti": "2b"}
+    - vram_gb >= 1.8 or ram_gb >= 16 -> {"chat": "2b", "grc": "2b", "code": "3b-coder", "osint": "2b", "cti": "2b"}
     - ram_gb >= 8 -> {"chat": "2b", "grc": "2b", "code": "1.5b-coder", "osint": "2b", "cti": "2b"}
     - else -> {"chat": "0.8b", "grc": "0.8b", "code": "1.5b-coder", "osint": "0.8b", "cti": "0.8b"}
     """
@@ -183,13 +183,13 @@ def suggest_tiers(hw: Hardware) -> Dict[str, str]:
     def _fallback(tier_id: str) -> str:
         return tier_id if tier_id in TIERS else "4b"
     
-    if hw.vram_gb >= 5.5:
+    if hw.vram_gb >= 6.0:
         return {
-            "chat": _fallback("8b-llama"),
-            "grc": _fallback("8b-llama"),
+            "chat": _fallback("9b"),
+            "grc": _fallback("9b"),
             "code": _fallback("7b-coder"),
             "osint": _fallback("7b-r1"),
-            "cti": _fallback("8b-llama"),
+            "cti": _fallback("9b"),
         }
     if hw.vram_gb >= 3.5:
         return {
@@ -202,7 +202,7 @@ def suggest_tiers(hw: Hardware) -> Dict[str, str]:
     if hw.vram_gb >= 1.8 or hw.ram_gb >= 16:
         return {
             "chat": _fallback("2b"),
-            "grc": _fallback("3b-llama"),
+            "grc": _fallback("2b"),
             "code": _fallback("3b-coder"),
             "osint": _fallback("2b"),
             "cti": _fallback("2b"),

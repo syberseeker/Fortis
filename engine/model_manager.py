@@ -7,7 +7,8 @@ small enough to fetch individually, with HTTP resume support via huggingface_hub
     0.8b      -> unsloth/Qwen3.5-0.8B-GGUF              (~1.0 GB)
     2b        -> unsloth/Qwen3.5-2B-GGUF                (~2.7 GB)
     4b        -> unsloth/Qwen3.5-4B-GGUF                (~3.4 GB)   default tier
-    3b-llama  -> bartowski/Llama-3.2-3B-Instruct-GGUF     (~2.0 GB)
+    4b-gemma  -> unsloth/gemma-4-E4B-it-GGUF            (~4.6 GB)   challenger
+    9b        -> unsloth/Qwen3.5-9B-GGUF                (~5.3 GB)   flagship
     1.5b-coder-> unsloth/Qwen2.5-Coder-1.5B-Instruct-GGUF (~1.0 GB)
     3b-coder  -> unsloth/Qwen2.5-Coder-3B-Instruct-GGUF (~1.9 GB)
     8b-llama  -> unsloth/Llama-3.1-8B-Instruct-GGUF      (~3.9 GB)
@@ -60,15 +61,25 @@ TIERS: Dict[str, dict] = {
         "label": "Qwen3.5 4B (recommended default)",
         "match": ["-4b", "_4b"],
     },
-    "3b-llama": {
-        "repo": "bartowski/Llama-3.2-3B-Instruct-GGUF",
+    "9b": {
+        "repo": "unsloth/Qwen3.5-9B-GGUF",
         "quant": "q4_k_m",
-        "size_gb": 1.9,
-        "min_vram_gb": 2.0,
+        "size_gb": 5.3,
+        "min_vram_gb": 6.0,
+        "n_ctx": 12288,
+        "roles": ["chat", "grc", "cti"],
+        "label": "Qwen3.5 9B Q4 (flagship, 6 GB+ VRAM)",
+        "match": ["qwen3.5-9b"],
+    },
+    "4b-gemma": {
+        "repo": "unsloth/gemma-4-E4B-it-GGUF",
+        "quant": "q4_k_m",
+        "size_gb": 4.6,
+        "min_vram_gb": 4.0,
         "n_ctx": 8192,
-        "roles": ["grc", "chat"],
-        "label": "Llama 3.2 3B (low-VRAM laptops, long policy context)",
-        "match": ["llama-3.2-3b"],
+        "roles": ["chat", "grc"],
+        "label": "Gemma 4 E4B (challenger)",
+        "match": ["gemma-4-e4b"],
     },
     "1.5b-coder": {
         "repo": "unsloth/Qwen2.5-Coder-1.5B-Instruct-GGUF",

@@ -569,7 +569,7 @@ def test_stub_backend_chat_stream_yields_tokens():
 def test_hardware_tier_suggestion_high_vram():
     from engine.hardware import Hardware, suggest_tier, suggest_tiers
     hw = Hardware(ram_gb=32.0, vram_gb=8.0, has_nvidia=True)
-    assert suggest_tier(hw) == "8b-llama"
+    assert suggest_tier(hw) == "9b"
     tiers = suggest_tiers(hw)
     assert tiers["code"] == "7b-coder"
     assert tiers["osint"] == "7b-r1"
