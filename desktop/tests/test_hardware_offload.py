@@ -407,6 +407,40 @@ def test_auto_gpu_layers_zero_without_offload_support(monkeypatch):
     assert le._auto_gpu_layers("unused.gguf") == 0
 
 
+def test_gpu_offload_supported_falls_back_to_cuda_backend_dll(monkeypatch, tmp_path):
+    """llama.cpp 0.4.x can report False from llama_supports_gpu_offload() on a
+    working CUDA build; the shipped backend DLL is the fallback signal."""
+    import engine.llama_engine as le
+    lib = tmp_path / "llama_cpp" / "lib"
+    lib.mkdir(parents=True)
+    (lib / "ggml-cuda.dll").write_bytes(b"x")
+    fake = types.ModuleType("llama_cpp")
+    fake.__file__ = str(tmp_path / "llama_cpp" / "__init__.py")
+    fake.llama_supports_gpu_offload = lambda: False
+    monkeypatch.setitem(sys.modules, "llama_cpp", fake)
+    le.gpu_offload_supported.cache_clear()
+    try:
+        assert le.gpu_offload_supported() is True
+    finally:
+        le.gpu_offload_supported.cache_clear()
+
+
+def test_gpu_offload_supported_false_without_cuda_backend(monkeypatch, tmp_path):
+    import engine.llama_engine as le
+    lib = tmp_path / "llama_cpp" / "lib"
+    lib.mkdir(parents=True)
+    (lib / "ggml.dll").write_bytes(b"x")
+    fake = types.ModuleType("llama_cpp")
+    fake.__file__ = str(tmp_path / "llama_cpp" / "__init__.py")
+    fake.llama_supports_gpu_offload = lambda: False
+    monkeypatch.setitem(sys.modules, "llama_cpp", fake)
+    le.gpu_offload_supported.cache_clear()
+    try:
+        assert le.gpu_offload_supported() is False
+    finally:
+        le.gpu_offload_supported.cache_clear()
+
+
 # ---- model_status without llama_cpp ------------------------------------------
 
 def test_model_status_works_without_llama_cpp(engine_state, monkeypatch):

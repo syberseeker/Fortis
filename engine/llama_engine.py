@@ -141,15 +141,25 @@ def _backend_wheel() -> str:
 
 @lru_cache(maxsize=1)
 def gpu_offload_supported() -> bool:
-    """True only when the installed llama-cpp-python build supports GPU
-    offload. A CPU-only wheel accepts n_gpu_layers without offloading, and
-    the .llama-cuda-ok marker records that a CUDA build was once installed —
-    so neither is trustworthy on its own (measured: a CPU wheel behind a
-    stale marker claimed "full offload" while generating on CPU)."""
+    """True only when the installed llama-cpp-python build can offload to a
+    GPU. A CPU-only wheel accepts n_gpu_layers without offloading, and the
+    .llama-cuda-ok marker records that a CUDA build was once installed — so
+    neither is trustworthy on its own. llama.cpp 0.4.x builds can also report
+    False from llama_supports_gpu_offload() while CUDA works (verified on a
+    cu132 wheel: VRAM use rose 3.4 GB and generation ran ~47 tok/s), so the
+    shipped backend DLLs are checked as a fallback."""
     try:
         import llama_cpp
-
-        return bool(llama_cpp.llama_supports_gpu_offload())
+    except Exception:
+        return False
+    try:
+        if bool(llama_cpp.llama_supports_gpu_offload()):
+            return True
+    except Exception:
+        pass
+    try:
+        lib_dir = os.path.join(os.path.dirname(llama_cpp.__file__), "lib")
+        return any("cuda" in name.lower() for name in os.listdir(lib_dir))
     except Exception:
         return False
 

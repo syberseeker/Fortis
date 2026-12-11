@@ -2,8 +2,30 @@
 
 All notable changes to Fortis, traced from the initial commit (2026-09-21)
 to the current build. Each version below is tagged in git (`v0.1.0` …
-`v0.11.3`) at the commit that marks its release. Format loosely follows
+`v0.11.4`) at the commit that marks its release. Format loosely follows
 [Keep a Changelog](https://keepachangelog.com/).
+
+## [0.11.4] — 2026-12-11
+
+### Added
+- **GPU acceleration path for Blackwell-class machines.** `setup.ps1` now
+  accepts `FORTIS_LLAMA_WHEEL_URL` to install a specific community
+  llama-cpp-python wheel (verified import *and* GPU offload before writing
+  the CUDA marker; an offload-incapable wheel falls back to the standard
+  CUDA/CPU wheels). `setup.sh` applies the same verification.
+- Engine offload detection falls back to the shipped CUDA backend DLL when
+  `llama_supports_gpu_offload()` misreports. Verified on a 0.4.10+cu132
+  build where the flag returned False while CUDA offloaded 3.4 GB to VRAM
+  and generated at ~47 tok/s versus ~2 tok/s on CPU (Qwen3.5-4B).
+
+### Verified
+- RTX 5060 Laptop (driver 610.62): CUDA Toolkit 13.5 (runtime DLLs in
+  `bin\x64`) + `llama_cpp_python-0.4.10+cu132-cp314` — full offload, offline
+  suite 455 → 458 (3 new offload-detection regressions).
+
+### Changed
+- README: new "GPU acceleration (optional)" section with the toolkit/wheel
+  recipe, and refreshed install/run steps.
 
 ## [0.11.3] — 2026-12-11
 

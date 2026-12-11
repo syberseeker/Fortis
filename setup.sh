@@ -58,7 +58,7 @@ if ! "$VPY" -c "import llama_cpp" >/dev/null 2>&1; then
         if "$VPY" -m pip install --disable-pip-version-check --quiet --only-binary :all: \
             llama-cpp-python --extra-index-url https://abetlen.github.io/llama-cpp-python/whl/cu124 \
             && "$VPY" -c "import llama_cpp" >/dev/null 2>&1 \
-            && "$VPY" -c "import llama_cpp,sys; sys.exit(0 if llama_cpp.llama_supports_gpu_offload() else 1)" >/dev/null 2>&1; then
+            && "$VPY" -c "import llama_cpp,os,sys; lib=os.path.join(os.path.dirname(llama_cpp.__file__),'lib'); ok=bool(llama_cpp.llama_supports_gpu_offload()) or any('cuda' in n.lower() for n in os.listdir(lib)); sys.exit(0 if ok else 1)" >/dev/null 2>&1; then
             OK=1
             CUDA_OK=1
         else

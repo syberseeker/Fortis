@@ -9,8 +9,8 @@ Fortis is a fully local AI cybersecurity advisory desktop application for
 security assessments, document reviews, configuration analysis, and consulting
 workflows.
 
-**Current version: 0.11.3** — see [CHANGELOG.md](CHANGELOG.md) for the full
-development history. Stable releases are tagged `v0.1.0` … `v0.11.3`.
+**Current version: 0.11.4** — see [CHANGELOG.md](CHANGELOG.md) for the full
+development history. Stable releases are tagged `v0.1.0` … `v0.11.4`.
 
 Upload policies, configurations, source code, logs, architecture documents,
 or other security evidence and interact with a locally running AI advisor
@@ -65,6 +65,38 @@ attach a document (📎) → chat.
 Specialist tiers for code review (Qwen2.5-Coder 1.5B/3B/7B) and OSINT/CTI
 reasoning (DeepSeek-R1 Distill 7B) are available in the Model dialog, plus a
 **Gemma 4 E4B** challenger tier (4.6 GB) for side-by-side comparison.
+
+## GPU acceleration (optional)
+
+Fortis runs on CPU out of the box. To use an NVIDIA GPU, install a CUDA build
+of `llama-cpp-python` plus the CUDA runtime DLLs:
+
+1. Install the **NVIDIA CUDA Toolkit** (12.8 or newer; Blackwell RTX 50-series
+   needs 12.8+). On Windows the 64-bit runtime DLLs live in
+   `<toolkit>\bin\x64` — add that folder to `PATH` (setup adds the user PATH
+   entry when present).
+2. Get a matching prebuilt wheel for your Python version. The community
+   builds at `github.com/JamePeng/llama-cpp-python` ship current
+   `cu128`/`cu132` `win_amd64` wheels (e.g.
+   `llama_cpp_python-0.4.10+cu132-cp314-cp314-win_amd64.whl`).
+3. Re-run setup pointing at the wheel:
+
+   ```powershell
+   $env:FORTIS_LLAMA_WHEEL_URL="https://github.com/.../llama_cpp_python-0.4.10+cu132-cp314-cp314-win_amd64.whl"
+   powershell -ExecutionPolicy Bypass -File setup.ps1
+   ```
+
+   Setup verifies that the wheel actually reports GPU offload before writing
+   `.llama-cuda-ok`; a wheel that cannot offload falls back to the standard
+   CUDA/CPU wheels automatically.
+4. Restart Fortis. The Model dialog shows "GPU: all layers offloaded (CUDA)"
+   when offload is active, and an honest CPU warning otherwise.
+
+```bash
+# macOS / Linux: install the CUDA wheel with pip, then run setup as usual
+pip install llama-cpp-python --extra-index-url https://abetlen.github.io/llama-cpp-python/whl/cu124
+bash setup.sh
+```
 
 ## RAG modes
 
@@ -145,6 +177,7 @@ there are no telemetry or cloud calls.
 
 | Version | Date | Highlights |
 |---|---|---|
+| 0.11.4 | 2026-12-11 | GPU acceleration path: `FORTIS_LLAMA_WHEEL_URL` wheel install, verified offload detection (CUDA 13.x + Blackwell) |
 | 0.11.3 | 2026-12-11 | Eval harness isolation (own data store), canonical engagement ids on recreate, honest resume checkpoints |
 | 0.11.2 | 2026-12-11 | Honest GPU/offload reporting (`llama_supports_gpu_offload` probe) + installers verify offload before marking CUDA |
 | 0.11.1 | 2026-12-11 | Guardrail fix: review/analyse requests for attached artifacts (e.g. "Review the attached code") are in scope |
