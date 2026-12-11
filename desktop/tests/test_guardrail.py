@@ -37,6 +37,19 @@ def test_detection_matrix():
     assert not guardrail.is_cybersecurity_related("hello")
 
 
+def test_artifact_action_messages_are_in_scope():
+    """Regression: the ingest confirmation tells users to "review" the
+    attached artifact, so review/analyse verbs paired with an artifact noun
+    must pass even when no single keyword family matches."""
+    assert guardrail.is_cybersecurity_related("Review the attached code")
+    assert guardrail.is_cybersecurity_related("Analyze this source file")
+    assert guardrail.is_cybersecurity_related("review the script I uploaded")
+    assert guardrail.is_cybersecurity_related("check this repo for issues")
+    assert guardrail.is_cybersecurity_related("walk me through the attached policy")
+    assert not guardrail.is_cybersecurity_related("Review my essay on poetry")
+    assert not guardrail.is_cybersecurity_related("analyze the poem's meter")
+
+
 def test_framework_shorthand_is_in_scope():
     """Regression: 'CIS v8.1' was refused because the gate only accepted
     'CIS Controls'; versioned names and ID formats must pass."""

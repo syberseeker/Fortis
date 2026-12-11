@@ -2,8 +2,23 @@
 
 All notable changes to Fortis, traced from the initial commit (2026-09-21)
 to the current build. Each version below is tagged in git (`v0.1.0` …
-`v0.11.0`) at the commit that marks its release. Format loosely follows
+`v0.11.1`) at the commit that marks its release. Format loosely follows
 [Keep a Changelog](https://keepachangelog.com/).
+
+## [0.11.1] — 2026-12-11
+
+### Fixed
+- **Guardrail refused review requests for attached artifacts.** "Review the
+  attached code" and "Analyze this source file" were classified off-topic
+  because neither `code` alone nor the verbs `review`/`analyze` are
+  keywords — the gate only matched the literal phrase "code review" and
+  specific nouns such as `config` or `policy`. It now also accepts an action
+  verb (`review`, `analyze`/`analyse`, `assess`, `audit`, `examine`,
+  `inspect`, `check`, `explain`, `walk through`, `look at/over/into`) paired
+  with an artifact noun (`code`, `source`, `script`, `repo`, `file`,
+  `snippet`, `attachment`/`attached`, `config`, `policy`, `document`, `log`).
+  Genuinely off-topic messages such as "Review my essay on poetry" still
+  refuse; a regression test pins both directions. Suite 450 → 451.
 
 ## [0.11.0] — 2026-12-10
 

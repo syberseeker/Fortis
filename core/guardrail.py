@@ -42,6 +42,21 @@ _REFUSAL_MARKERS = (
 
 _COMPILED = [re.compile(p, re.IGNORECASE) for p in CYBERSECURITY_KEYWORDS]
 
+# Action + artifact pairing: the app's own ingest copy says "Ask me to review
+# it", so review/analyse requests about an attached artifact must pass the
+# gate even when no single keyword family matches ("Review the attached
+# code" matched nothing: "code" alone and "review" alone are not keywords).
+_ACTION_RE = re.compile(
+    r"\b(review|analy[sz]e|assess|audit|examine|inspect|check|explain|"
+    r"walk\s*through|look\s+(?:at|over|into))\b",
+    re.IGNORECASE,
+)
+_ARTIFACT_RE = re.compile(
+    r"\b(code|source(?:\s*code|\s*file)?|script|repo(?:sitory)?|codebase|file|"
+    r"snippet|attachment|attached|config|policy|document|log)s?\b",
+    re.IGNORECASE,
+)
+
 # Non-Latin scripts: the keyword list is English-only, so a Chinese or Arabic
 # security question would false-refuse. Let those through and rely on the
 # persona prompt (which understands the topic) instead of a keyword miss.
@@ -52,7 +67,9 @@ def is_cybersecurity_related(text: str) -> bool:
     t = (text or "").lower()
     if _NON_LATIN_SCRIPT_RE.search(t):
         return True
-    return any(p.search(t) for p in _COMPILED)
+    if any(p.search(t) for p in _COMPILED):
+        return True
+    return bool(_ACTION_RE.search(t) and _ARTIFACT_RE.search(t))
 
 
 def is_offtopic_refusal(reply: str) -> bool:
