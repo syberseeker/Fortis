@@ -13,3 +13,4 @@ fortis-err.log
 .openchamber/
 eval/runs/
 eval/reports/
+eval/.data/

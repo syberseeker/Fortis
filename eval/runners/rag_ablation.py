@@ -80,7 +80,13 @@ def _ensure_engagement(engagement_id):
     if engagement_id:
         if store.get_engagement(engagement_id):
             return engagement_id, []
-        actual_id, created = _create_tracked("Fortis Eval", engagement_id)
+        name = engagement_id
+        prefix = "fortis-eval-"
+        if name.lower().startswith(prefix):
+            name = name[len(prefix):]
+        if not name.strip():
+            name = engagement_id
+        actual_id, created = _create_tracked("Fortis Eval", name)
         return actual_id, created
     return _create_tracked(DEFAULT_CLIENT_NAME, DEFAULT_ENGAGEMENT_NAME)
 

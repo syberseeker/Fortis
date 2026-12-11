@@ -2,8 +2,25 @@
 
 All notable changes to Fortis, traced from the initial commit (2026-09-21)
 to the current build. Each version below is tagged in git (`v0.1.0` …
-`v0.11.2`) at the commit that marks its release. Format loosely follows
+`v0.11.3`) at the commit that marks its release. Format loosely follows
 [Keep a Changelog](https://keepachangelog.com/).
+
+## [0.11.3] — 2026-12-11
+
+### Fixed
+- **Evaluation harness isolation and resume correctness.**
+  - Evaluation runners can now use their own data store
+    (`FORTIS_DATA_DIR=eval/.data`, gitignored): eval engagements no longer
+    appear in the app sidebar, cannot be deleted by accident, and never mix
+    with client engagements. (A sidebar deletion of the eval engagement had
+    caused the harness to silently recreate it and re-ingest documents
+    mid-campaign.)
+  - Recreating a missing eval engagement keeps its canonical id instead of
+    prefixing the client slug twice (`fortis-eval-fortis-eval-ablation`).
+  - Resuming a Stage-B run no longer re-appends already-judged entries to
+    `partial.jsonl`, so checkpoint counts reflect unique items; earlier
+    resumes inflated progress counts (21 unique items read as 41).
+- 1 regression test for engagement recreation; suite 455 → 456.
 
 ## [0.11.2] — 2026-12-11
 

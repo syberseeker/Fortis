@@ -9,8 +9,8 @@ Fortis is a fully local AI cybersecurity advisory desktop application for
 security assessments, document reviews, configuration analysis, and consulting
 workflows.
 
-**Current version: 0.11.2** — see [CHANGELOG.md](CHANGELOG.md) for the full
-development history. Stable releases are tagged `v0.1.0` … `v0.11.2`.
+**Current version: 0.11.3** — see [CHANGELOG.md](CHANGELOG.md) for the full
+development history. Stable releases are tagged `v0.1.0` … `v0.11.3`.
 
 Upload policies, configurations, source code, logs, architecture documents,
 or other security evidence and interact with a locally running AI advisor
@@ -145,6 +145,7 @@ there are no telemetry or cloud calls.
 
 | Version | Date | Highlights |
 |---|---|---|
+| 0.11.3 | 2026-12-11 | Eval harness isolation (own data store), canonical engagement ids on recreate, honest resume checkpoints |
 | 0.11.2 | 2026-12-11 | Honest GPU/offload reporting (`llama_supports_gpu_offload` probe) + installers verify offload before marking CUDA |
 | 0.11.1 | 2026-12-11 | Guardrail fix: review/analyse requests for attached artifacts (e.g. "Review the attached code") are in scope |
 | 0.11.0 | 2026-12-10 | PDF rendering overhaul (wrapping tables, Unicode fonts, safe escaping) + claim-level contradiction rate in the eval report |

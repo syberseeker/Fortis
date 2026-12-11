@@ -721,7 +721,7 @@ async def _judge_items(
         kind = item.get("kind")
         if item_id in resume_map:
             restored = resume_map[item_id]
-            emit(restored)
+            out.append(restored)
             log("resume: skipping %s" % item_id)
             if "error" not in restored and "skipped" not in restored:
                 judged += 1

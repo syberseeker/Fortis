@@ -455,3 +455,15 @@ def test_run_ablation_wiring_and_determinism():
         vectorstore.clear_engagement(engagement_id)
         store.delete_engagement(engagement_id)
     assert store.get_engagement(engagement_id) is None
+
+
+def test_ensure_engagement_recreates_canonical_eval_id():
+    """Regression: a missing eval engagement is recreated with its canonical
+    id, not a client-prefixed double (fortis-eval-fortis-eval-...)."""
+    store.init_db()
+    engagement_id, _created = rag_ablation._ensure_engagement("fortis-eval-ablation")
+    try:
+        assert engagement_id == "fortis-eval-ablation"
+    finally:
+        vectorstore.clear_engagement(engagement_id)
+        store.delete_engagement(engagement_id)
