@@ -20,6 +20,8 @@ def engine_state(monkeypatch, tmp_path):
     """Resets llama_engine._STATE and points current_model_path at a small
     fake GGUF so load tests never touch the real model directory."""
     import engine.llama_engine as le
+    if hasattr(le.gpu_offload_supported, "cache_clear"):
+        le.gpu_offload_supported.cache_clear()
     saved = dict(le._STATE)
     le._STATE.update(model=None, path=None, error=None, offload_level=None)
     fake_gguf = tmp_path / "fake-model.gguf"
@@ -28,6 +30,8 @@ def engine_state(monkeypatch, tmp_path):
     yield le
     le._STATE.clear()
     le._STATE.update(saved)
+    if hasattr(le.gpu_offload_supported, "cache_clear"):
+        le.gpu_offload_supported.cache_clear()
 
 
 @pytest.fixture
@@ -50,14 +54,19 @@ def fake_llama(monkeypatch):
 
     fake = types.ModuleType("llama_cpp")
     fake.Llama = FakeLlama
+    fake.llama_supports_gpu_offload = lambda: True
     monkeypatch.setitem(sys.modules, "llama_cpp", fake)
+    le.gpu_offload_supported.cache_clear()
     return constructed, state
 
 
 def _cuda_env(monkeypatch, free_gb):
-    """Makes can_use_cuda() true with a controlled free VRAM value."""
+    """Makes can_use_cuda() true and fakes a CUDA-capable wheel build."""
     monkeypatch.setattr("engine.hardware.can_use_cuda", lambda: True)
     monkeypatch.setattr("engine.hardware.free_vram_gb", lambda: free_gb)
+    monkeypatch.setattr(
+        "engine.llama_engine.gpu_offload_supported", lambda: True
+    )
 
 
 # ---- free_vram_gb -----------------------------------------------------------
@@ -316,7 +325,8 @@ def test_load_sync_auto_threads_uses_hardware_estimate(engine_state, fake_llama,
 def test_hardware_status_unknown_before_first_load(engine_state):
     status = engine_state.hardware_status(Hardware(ram_gb=16.0, vram_gb=6.0, has_nvidia=True))
     assert set(status) == {
-        "vram_gb", "ram_gb", "has_nvidia", "offload", "offload_layers", "backend_wheel",
+        "vram_gb", "ram_gb", "has_nvidia", "offload", "offload_layers",
+        "gpu_offload_supported", "backend_wheel",
     }
     assert status["offload"] == "unknown"
     assert status["vram_gb"] == 6.0
@@ -324,7 +334,8 @@ def test_hardware_status_unknown_before_first_load(engine_state):
     assert status["has_nvidia"] is True
 
 
-def test_hardware_status_offload_levels(engine_state):
+def test_hardware_status_offload_levels(engine_state, monkeypatch):
+    monkeypatch.setattr(engine_state, "gpu_offload_supported", lambda: True)
     hw = Hardware(ram_gb=16.0, vram_gb=6.0, has_nvidia=True)
     for level, expected in ((999, "full"), (400, "partial"), (0, "cpu"), (None, "unknown")):
         engine_state._STATE["offload_level"] = level
@@ -342,9 +353,11 @@ def test_hardware_status_reports_cpu_when_cuda_load_collapsed(engine_state, monk
 def test_backend_wheel_variants(monkeypatch):
     import engine.llama_engine as le
     fake = types.ModuleType("llama_cpp")
+    fake.llama_supports_gpu_offload = lambda: True
 
     monkeypatch.setitem(sys.modules, "llama_cpp", fake)
     monkeypatch.setattr("engine.hardware.cuda_marker_exists", lambda: True)
+    le.gpu_offload_supported.cache_clear()
     assert le._backend_wheel() == "cuda"
 
     monkeypatch.setattr("engine.hardware.cuda_marker_exists", lambda: False)
@@ -352,7 +365,46 @@ def test_backend_wheel_variants(monkeypatch):
 
     monkeypatch.setitem(sys.modules, "llama_cpp", None)
     monkeypatch.setattr("engine.hardware.cuda_marker_exists", lambda: True)
+    le.gpu_offload_supported.cache_clear()
     assert le._backend_wheel() == "none"
+
+
+def test_backend_wheel_cpu_build_behind_marker_is_cpu(monkeypatch):
+    """A CPU-only wheel behind a stale .llama-cuda-ok marker must report cpu."""
+    import engine.llama_engine as le
+    fake = types.ModuleType("llama_cpp")
+    monkeypatch.setitem(sys.modules, "llama_cpp", fake)
+    monkeypatch.setattr("engine.hardware.cuda_marker_exists", lambda: True)
+    le.gpu_offload_supported.cache_clear()
+    assert le._backend_wheel() == "cpu"
+    assert le.gpu_offload_supported() is False
+
+
+def test_hardware_status_never_claims_offload_without_support(engine_state, monkeypatch):
+    le = engine_state
+    le._STATE["offload_level"] = 999
+    monkeypatch.setattr(le, "gpu_offload_supported", lambda: False)
+    status = le.hardware_status(Hardware(ram_gb=16.0, vram_gb=8.0, has_nvidia=True))
+    assert status["offload"] == "cpu"
+    assert status["offload_layers"] == 0
+    assert status["gpu_offload_supported"] is False
+
+
+def test_hardware_status_reports_full_offload_when_supported(engine_state, monkeypatch):
+    le = engine_state
+    le._STATE["offload_level"] = 999
+    monkeypatch.setattr(le, "gpu_offload_supported", lambda: True)
+    status = le.hardware_status(Hardware(ram_gb=16.0, vram_gb=8.0, has_nvidia=True))
+    assert status["offload"] == "full"
+    assert status["gpu_offload_supported"] is True
+
+
+def test_auto_gpu_layers_zero_without_offload_support(monkeypatch):
+    import engine.llama_engine as le
+    _cuda_env(monkeypatch, 24.0)
+    monkeypatch.setattr(le, "gpu_offload_supported", lambda: False)
+    monkeypatch.setattr(settings, "n_gpu_layers", -1)
+    assert le._auto_gpu_layers("unused.gguf") == 0
 
 
 # ---- model_status without llama_cpp ------------------------------------------

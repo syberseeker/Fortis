@@ -18,6 +18,7 @@ import re
 import sys
 import threading
 import time
+from functools import lru_cache
 from typing import List, Dict, Optional, Tuple
 
 from core.config import settings
@@ -121,13 +122,16 @@ def model_status() -> Optional[str]:
 
 
 def _backend_wheel() -> str:
-    """Which llama-cpp wheel flavor is usable: "cuda" when the verified CUDA
-    marker exists and llama_cpp imports, "cpu" when llama_cpp imports without
-    the marker, "none" when there is no llama_cpp at all."""
+    """Which llama-cpp wheel flavor is usable: "cuda" only when the installed
+    build actually reports GPU offload support and the verified CUDA marker
+    exists, "cpu" otherwise (including a CPU-only wheel behind a stale CUDA
+    marker), "none" when there is no llama_cpp at all."""
     try:
         import llama_cpp  # noqa: F401
     except Exception:
         return "none"
+    if not gpu_offload_supported():
+        return "cpu"
     try:
         from engine.hardware import cuda_marker_exists
         return "cuda" if cuda_marker_exists() else "cpu"
@@ -135,18 +139,37 @@ def _backend_wheel() -> str:
         return "cpu"
 
 
+@lru_cache(maxsize=1)
+def gpu_offload_supported() -> bool:
+    """True only when the installed llama-cpp-python build supports GPU
+    offload. A CPU-only wheel accepts n_gpu_layers without offloading, and
+    the .llama-cuda-ok marker records that a CUDA build was once installed —
+    so neither is trustworthy on its own (measured: a CPU wheel behind a
+    stale marker claimed "full offload" while generating on CPU)."""
+    try:
+        import llama_cpp
+
+        return bool(llama_cpp.llama_supports_gpu_offload())
+    except Exception:
+        return False
+
+
 def hardware_status(hw: Optional["Hardware"] = None) -> Dict[str, object]:
     """Hardware/offload snapshot for /api/model/status. `offload` is
-    "unknown" before the first load; a zero layer count is reported as "cpu"
-    even when CUDA is available so the UI can warn about failed offload."""
+    "unknown" before the first load; "cpu" whenever the installed build
+    cannot offload (even with an NVIDIA GPU or a stale CUDA marker) so the UI
+    never claims GPU acceleration the wheel cannot deliver."""
     if hw is None:
         try:
             from engine.hardware import detect
             hw = detect()
         except Exception:
             hw = None
+    supported = gpu_offload_supported()
     level = _STATE.get("offload_level")
-    if level is None:
+    if not supported:
+        offload = "cpu" if level is not None else "unknown"
+    elif level is None:
         offload = "unknown"
     elif level >= 999:
         offload = "full"
@@ -159,7 +182,8 @@ def hardware_status(hw: Optional["Hardware"] = None) -> Dict[str, object]:
         "ram_gb": round(getattr(hw, "ram_gb", 0.0), 1),
         "has_nvidia": bool(getattr(hw, "has_nvidia", False)),
         "offload": offload,
-        "offload_layers": level,
+        "offload_layers": 0 if not supported else level,
+        "gpu_offload_supported": supported,
         "backend_wheel": _backend_wheel(),
     }
 
@@ -179,6 +203,8 @@ def _auto_gpu_layers(path: Optional[str] = None) -> int:
     try:
         if settings.n_gpu_layers >= 0:
             return settings.n_gpu_layers
+        if not gpu_offload_supported():
+            return 0
         from engine.hardware import can_use_cuda, free_vram_gb
         if not can_use_cuda():
             return 0
@@ -344,6 +370,12 @@ def _load_sync() -> None:
         return  # already loaded
 
     n_threads = _resolved_threads()
+    if not gpu_offload_supported():
+        logger.info(
+            "llama-cpp-python reports no GPU offload support (CPU-only wheel); "
+            "inference runs on CPU. Install a CUDA-enabled wheel plus the CUDA "
+            "toolkit to enable GPU acceleration."
+        )
     known = _STATE.get("offload_level")
     if known is not None:
         first = known

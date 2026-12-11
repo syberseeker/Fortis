@@ -80,7 +80,11 @@ if ($LASTEXITCODE -ne 0) {
     if ($hasNvidia) {
         Write-Host "       NVIDIA GPU detected - trying the CUDA wheel first..."
         & $venvPy -m pip install --disable-pip-version-check --quiet --only-binary :all: llama-cpp-python --extra-index-url https://abetlen.github.io/llama-cpp-python/whl/cu124
-        if ((Test-LlamaImport)) { $ok = $true }
+        if ((Test-LlamaImport)) {
+            Invoke-Native { & $venvPy -c "import llama_cpp, sys; sys.exit(0 if llama_cpp.llama_supports_gpu_offload() else 1)" 2>$null } | Out-Null
+            if ($LASTEXITCODE -eq 0) { $ok = $true }
+            else { Write-Host "       CUDA wheel imports but reports no GPU offload support (CUDA runtime/toolkit missing?) - falling back to CPU." }
+        }
         if ($ok) {
             New-Item -ItemType File -Path $marker -Force | Out-Null
             Write-Host "  [ok] Engine installed (GPU-accelerated)"

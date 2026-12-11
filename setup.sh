@@ -51,15 +51,18 @@ MARKER="$(dirname "$0")/.llama-cuda-ok"
 if ! "$VPY" -c "import llama_cpp" >/dev/null 2>&1; then
     echo "  [..] Installing the local AI engine (llama.cpp)..."
     OK=0
+    CUDA_OK=0
     "$VPY" -m pip uninstall --disable-pip-version-check --yes llama_cpp_python >/dev/null 2>&1 || true
     if command -v nvidia-smi >/dev/null 2>&1 && nvidia-smi -L >/dev/null 2>&1; then
         echo "       NVIDIA GPU detected - trying the CUDA wheel first..."
         if "$VPY" -m pip install --disable-pip-version-check --quiet --only-binary :all: \
             llama-cpp-python --extra-index-url https://abetlen.github.io/llama-cpp-python/whl/cu124 \
-            && "$VPY" -c "import llama_cpp" >/dev/null 2>&1; then
+            && "$VPY" -c "import llama_cpp" >/dev/null 2>&1 \
+            && "$VPY" -c "import llama_cpp,sys; sys.exit(0 if llama_cpp.llama_supports_gpu_offload() else 1)" >/dev/null 2>&1; then
             OK=1
+            CUDA_OK=1
         else
-            echo "       CUDA wheel failed to install or import - cleaning up and trying the CPU wheel..."
+            echo "       CUDA wheel failed to install, import, or report GPU offload support - cleaning up and trying the CPU wheel..."
             "$VPY" -m pip uninstall --disable-pip-version-check --yes llama_cpp_python >/dev/null 2>&1 || true
         fi
     fi
@@ -75,7 +78,8 @@ if ! "$VPY" -c "import llama_cpp" >/dev/null 2>&1; then
         fi
     fi
     if [ "$OK" = "1" ]; then
-        if command -v nvidia-smi >/dev/null 2>&1 && nvidia-smi -L >/dev/null 2>&1 \
+        if [ "$CUDA_OK" = "1" ] \
+            && command -v nvidia-smi >/dev/null 2>&1 && nvidia-smi -L >/dev/null 2>&1 \
             && "$VPY" -c "import ctypes; ctypes.CDLL('libcuda.so.1')" >/dev/null 2>&1; then
             touch "$MARKER"
         fi

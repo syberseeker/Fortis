@@ -2,8 +2,30 @@
 
 All notable changes to Fortis, traced from the initial commit (2026-09-21)
 to the current build. Each version below is tagged in git (`v0.1.0` …
-`v0.11.1`) at the commit that marks its release. Format loosely follows
+`v0.11.2`) at the commit that marks its release. Format loosely follows
 [Keep a Changelog](https://keepachangelog.com/).
+
+## [0.11.2] — 2026-12-11
+
+### Fixed
+- **Honest GPU/offload reporting.** The engine now probes
+  `llama_cpp.llama_supports_gpu_offload()`. A CPU-only wheel behind the
+  stale `.llama-cuda-ok` marker previously reported "GPU: all layers
+  offloaded (CUDA)" while generating every token on CPU. `hardware_status()`
+  now returns `gpu_offload_supported`, forces `offload: cpu` and
+  `offload_layers: 0` when the build cannot offload, and `_backend_wheel()`
+  no longer reports "cuda" for a CPU build. Auto layer selection skips CUDA
+  math (and the OOM ladder) on such builds, and the model load logs a clear
+  "no GPU offload support" diagnostic.
+- **Installers verify offload before writing the CUDA marker.**
+  `setup.ps1` / `setup.sh` previously marked CUDA as OK when the wheel merely
+  imported (a CUDA wheel can import while its runtime DLLs are missing, or a
+  CPU fallback can be installed afterwards). They now require
+  `llama_cpp.llama_supports_gpu_offload()` and only write `.llama-cuda-ok`
+  for a verified CUDA build; Linux additionally gates the marker on the CUDA
+  branch having succeeded.
+- 4 regression tests for offload reporting, backend-wheel detection, and
+  auto-layer behavior; suite 451 → 455.
 
 ## [0.11.1] — 2026-12-11
 
