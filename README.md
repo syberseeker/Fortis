@@ -9,8 +9,8 @@ Fortis is a fully local AI cybersecurity advisory desktop application for
 security assessments, document reviews, configuration analysis, and consulting
 workflows.
 
-**Current version: 0.11.4** — see [CHANGELOG.md](CHANGELOG.md) for the full
-development history. Stable releases are tagged `v0.1.0` … `v0.11.4`.
+**Current version: 0.12.0** — see [CHANGELOG.md](CHANGELOG.md) for the full
+development history. Stable releases are tagged `v0.1.0` … `v0.12.0`.
 
 Upload policies, configurations, source code, logs, architecture documents,
 or other security evidence and interact with a locally running AI advisor
@@ -177,6 +177,7 @@ there are no telemetry or cloud calls.
 
 | Version | Date | Highlights |
 |---|---|---|
+| 0.12.0 | 2026-12-14 | RAG quick wins: prompt budgeting, tokenizer-accurate chunking, dedupe + exact-search fallback, scoped eval metrics, shorter answers, JSON grammar |
 | 0.11.4 | 2026-12-11 | GPU acceleration path: `FORTIS_LLAMA_WHEEL_URL` wheel install, verified offload detection (CUDA 13.x + Blackwell) |
 | 0.11.3 | 2026-12-11 | Eval harness isolation (own data store), canonical engagement ids on recreate, honest resume checkpoints |
 | 0.11.2 | 2026-12-11 | Honest GPU/offload reporting (`llama_supports_gpu_offload` probe) + installers verify offload before marking CUDA |

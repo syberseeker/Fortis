@@ -2,10 +2,10 @@
 
 All notable changes to Fortis, traced from the initial commit (2026-09-21)
 to the current build. Each version below is tagged in git (`v0.1.0` …
-`v0.11.4`) at the commit that marks its release. Format loosely follows
+`v0.12.0`) at the commit that marks its release. Format loosely follows
 [Keep a Changelog](https://keepachangelog.com/).
 
-## [Unreleased]
+## [0.12.0] — 2026-12-14
 
 RAG quick wins from the performance/output-quality review. Evidence in the
 existing eval runs: 4B answers averaged ~1,310 tokens (19.6 s p50 on GPU),
