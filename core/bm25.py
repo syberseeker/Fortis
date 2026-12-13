@@ -19,8 +19,23 @@ _INDEXES = OrderedDict()
 _MAX_SCOPES = 8  # per collection; evicts stale engagement scopes
 
 
+_WORD_RE = re.compile(r"[A-Za-z0-9]+")
+_CAMEL_PART_RE = re.compile(r"[A-Z]+(?=[A-Z][a-z])|[A-Z]?[a-z]+|[A-Z]+|[0-9]+")
+
+
 def tokenize(text: str) -> list:
-    return re.findall(r"[a-z0-9]+", text.lower())
+    """Lowercased alphanumeric runs (punctuation and underscores split, so
+    `tls_min_version` and `CWE-79` break apart). A camelCase/PascalCase run
+    such as `AllowSecretsManagerRead` or `GetSecretValue` is kept whole AND
+    followed by its parts, so a query for "secrets manager" matches the IAM
+    statement that only spells it as an identifier."""
+    tokens = []
+    for word in _WORD_RE.findall(text or ""):
+        tokens.append(word.lower())
+        parts = _CAMEL_PART_RE.findall(word)
+        if len(parts) > 1:
+            tokens.extend(part.lower() for part in parts)
+    return tokens
 
 
 def mark_dirty(collection: str) -> None:

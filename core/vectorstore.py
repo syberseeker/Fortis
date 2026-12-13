@@ -63,9 +63,21 @@ def add_user_document_chunks(
     original {engagement_id, filename, chunk_index} shape."""
     if not chunks:
         return 0
-    ids = [f"{engagement_id}::{filename}::{i}::{uuid.uuid4().hex[:8]}" for i in range(len(chunks))]
+    # Exact-duplicate chunks (repetitive logs, boilerplate pages) add nothing
+    # to retrieval and crowd top-k with identical hits; many identical
+    # vectors in the shared collection also degrade Chroma's filtered HNSW
+    # search for OTHER engagements. Keep the first copy only; chunk_index
+    # keeps the original position so provenance and ordering stay intact.
+    seen = set()
+    keep = []
+    for i, chunk in enumerate(chunks):
+        if chunk in seen:
+            continue
+        seen.add(chunk)
+        keep.append(i)
+    ids = [f"{engagement_id}::{filename}::{i}::{uuid.uuid4().hex[:8]}" for i in keep]
     metadatas = []
-    for i in range(len(chunks)):
+    for i in keep:
         meta = {"engagement_id": engagement_id, "filename": filename, "chunk_index": i}
         if chunk_meta is not None:
             cm = chunk_meta[i] if i < len(chunk_meta) and chunk_meta[i] else {}
@@ -74,6 +86,7 @@ def add_user_document_chunks(
             page_label = cm.get("page_label")
             meta["page_label"] = "" if page_label is None else str(page_label)
         metadatas.append(meta)
+    chunks = [chunks[i] for i in keep]
     embeddings = embed_texts(chunks)
     _user_docs.add(ids=ids, embeddings=embeddings, documents=chunks, metadatas=metadatas)
     try:
@@ -84,13 +97,56 @@ def add_user_document_chunks(
     return len(chunks)
 
 
+def _exact_user_query(engagement_id: str, query_vector: List[float], top_k: int) -> List[Dict]:
+    """Brute-force nearest neighbours over one engagement's vectors, in the
+    collection's default squared-L2 space so distances match Chroma's."""
+    import numpy as np
+
+    got = _user_docs.get(
+        where={"engagement_id": engagement_id},
+        include=["embeddings", "documents", "metadatas"],
+    )
+    embeddings = got.get("embeddings")
+    if embeddings is None or len(embeddings) == 0:
+        return []
+    matrix = np.asarray(embeddings, dtype=np.float32)
+    vector = np.asarray(query_vector, dtype=np.float32)
+    distances = ((matrix - vector) ** 2).sum(axis=1)
+    order = np.argsort(distances, kind="stable")[:top_k]
+    return [
+        {
+            "text": got["documents"][i],
+            "metadata": got["metadatas"][i],
+            "distance": float(distances[i]),
+        }
+        for i in order
+    ]
+
+
 def query_user_documents(engagement_id: str, query: str, top_k: int) -> List[Dict]:
+    query_vector = embed_query(query)
     result = _user_docs.query(
-        query_embeddings=[embed_query(query)],
+        query_embeddings=[query_vector],
         n_results=top_k,
         where={"engagement_id": engagement_id},
     )
-    return _flatten(result)
+    hits = _flatten(result)
+    if len(hits) < top_k:
+        # Filtered HNSW search can miss an engagement's vectors entirely when
+        # the shared collection holds many near-identical vectors. A short
+        # result is cheap to verify: engagements are small enough for an
+        # exact search, and a genuinely small engagement returns all rows.
+        try:
+            exact = _exact_user_query(engagement_id, query_vector, top_k)
+            if len(exact) > len(hits):
+                logger.info(
+                    "Dense search returned %d/%d hits for engagement; used exact search (%d)",
+                    len(hits), top_k, len(exact),
+                )
+                hits = exact
+        except Exception:
+            logger.warning("Exact-search fallback failed", exc_info=True)
+    return hits
 
 
 def query_frameworks(query: str, top_k: int, framework: Optional[str] = None) -> List[Dict]:

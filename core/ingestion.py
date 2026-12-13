@@ -15,7 +15,7 @@ import pptx
 import openpyxl
 
 from .config import settings
-from .token_utils import count_tokens, tokens_to_chars
+
 
 CODE_EXTENSIONS = {
     ".py", ".js", ".ts", ".go", ".java", ".c", ".cpp", ".rb", ".php",
@@ -104,54 +104,111 @@ def _extract_plaintext(path: str) -> str:
         return f.read()
 
 
+def _split_oversized(text: str, size: int, count) -> List[Tuple[str, str]]:
+    """Breaks one block larger than `size` tokens into (joiner, piece) pairs,
+    each piece within `size`, cutting at line boundaries first, then word
+    boundaries, and only as a last resort inside a single over-long token
+    run (minified JSON, base64). `joiner` is the separator that preceded the
+    piece in the original text, so joined pieces stay verbatim."""
+    for sep in ("\n", " "):
+        parts = text.split(sep)
+        if len(parts) < 2:
+            continue
+        out: List[Tuple[str, str]] = []
+        current: List[str] = []
+        current_tokens = 0
+        for part in parts:
+            part_tokens = count(part)
+            if part_tokens > size:
+                if current:
+                    out.append((sep, sep.join(current)))
+                    current, current_tokens = [], 0
+                nested = _split_oversized(part, size, count)
+                if nested:
+                    nested[0] = (sep, nested[0][1])
+                out.extend(nested)
+                continue
+            if current and current_tokens + part_tokens + 1 > size:
+                out.append((sep, sep.join(current)))
+                current, current_tokens = [], 0
+            current.append(part)
+            current_tokens += part_tokens + (1 if len(current) > 1 else 0)
+        if current:
+            out.append((sep, sep.join(current)))
+        return out
+    total = max(1, count(text))
+    step = max(1, (len(text) * size) // total)
+    return [("", text[i:i + step]) for i in range(0, len(text), step)]
+
+
+def _overlap_tail(text: str, overlap: int, count) -> str:
+    """Trailing whole lines (or, failing that, whole words) of `text` that fit
+    in `overlap` tokens. Never cuts mid-word: returns "" instead."""
+    if overlap <= 0:
+        return ""
+    for sep in ("\n", " "):
+        parts = text.split(sep)
+        if len(parts) < 2:
+            continue
+        kept: List[str] = []
+        used = 0
+        for part in reversed(parts):
+            part_tokens = count(part)
+            if used + part_tokens > overlap:
+                break
+            kept.append(part)
+            used += part_tokens + 1
+        if any(p.strip() for p in kept):
+            return sep.join(reversed(kept)).strip()
+    return ""
+
+
 def chunk_text(
     text: str,
     chunk_size_tokens: int = None,
     overlap_tokens: int = None,
 ) -> List[str]:
-    """Token-aware sliding-window chunking. Splits on paragraph boundaries
-    where possible so config/code blocks aren't cut mid-statement, falling
-    back to a hard token split for very long paragraphs."""
+    """Token-aware sliding-window chunking, measured with the embedding
+    model's own tokenizer so every chunk fits its input window. Splits on
+    paragraph boundaries where possible; an oversized paragraph (a config or
+    JSON file without blank lines, a long log) is split at line, then word
+    boundaries. The overlap carried into the next chunk is made of whole
+    lines or words from the end of the previous chunk."""
+    from .embeddings import count_embedding_tokens as count
+
     chunk_size_tokens = chunk_size_tokens or settings.chunk_size_tokens
     overlap_tokens = overlap_tokens or settings.chunk_overlap_tokens
+    overlap_tokens = max(0, min(overlap_tokens, chunk_size_tokens // 2))
+    unit_limit = max(16, chunk_size_tokens - overlap_tokens)
 
-    paragraphs = [p for p in text.split("\n\n") if p.strip()]
-    chunks: List[str] = []
-    current: List[str] = []
-    current_tokens = 0
-
-    def flush():
-        if current:
-            chunks.append("\n\n".join(current).strip())
-
-    for para in paragraphs:
-        para_tokens = count_tokens(para)
-
-        if para_tokens > chunk_size_tokens:
-            # hard-split oversized paragraph by character-width approximation
-            flush()
-            current, current_tokens = [], 0
-            chunk_chars = tokens_to_chars(chunk_size_tokens)
-            overlap_chars = tokens_to_chars(overlap_tokens)
-            step = max(1, chunk_chars - overlap_chars)
-            for i in range(0, len(para), step):
-                chunks.append(para[i:i + chunk_chars])
+    units: List[Tuple[str, str]] = []
+    for para in text.split("\n\n"):
+        if not para.strip():
             continue
+        if count(para) <= unit_limit:
+            units.append(("\n\n", para))
+            continue
+        pieces = _split_oversized(para, unit_limit, count)
+        for i, (joiner, piece) in enumerate(pieces):
+            units.append(("\n\n" if i == 0 else joiner, piece))
 
-        if current_tokens + para_tokens > chunk_size_tokens:
-            flush()
-            # start new chunk with overlap from tail of previous chunk
-            overlap_text = ""
-            if chunks:
-                overlap_chars = tokens_to_chars(overlap_tokens)
-                overlap_text = chunks[-1][-overlap_chars:]
-            current = [overlap_text] if overlap_text else []
-            current_tokens = count_tokens(overlap_text) if overlap_text else 0
-
-        current.append(para)
-        current_tokens += para_tokens
-
-    flush()
+    chunks: List[str] = []
+    current = ""
+    current_tokens = 0
+    for joiner, unit in units:
+        unit_tokens = count(unit)
+        if current and current_tokens + unit_tokens > chunk_size_tokens:
+            chunks.append(current.strip())
+            current = _overlap_tail(current, overlap_tokens, count)
+            current_tokens = count(current) if current else 0
+        if current:
+            current = current + joiner + unit
+            current_tokens += unit_tokens + 1
+        else:
+            current = unit
+            current_tokens = unit_tokens
+    if current.strip():
+        chunks.append(current.strip())
     return [c for c in chunks if c.strip()]
 
 

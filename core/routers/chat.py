@@ -237,9 +237,20 @@ async def chat_stream_endpoint(req: ChatRequest):
 
     async def generator():
         acc = []
+        flushed = False
         async for token in chat_stream(messages):
             acc.append(token)
-            yield token
+            if flushed:
+                yield token
+                continue
+            # Hold output only while the reply could still be a wrong
+            # refusal; otherwise release everything buffered at once.
+            held = "".join(acc)
+            if guardrail.is_offtopic_refusal(held):
+                continue
+            if len(held) >= guardrail.REFUSAL_HOLD_CHARS or not guardrail.may_be_refusal_opening(held):
+                flushed = True
+                yield held
         full = "".join(acc)
         if guardrail.is_offtopic_refusal(full):
             retry = await run_in_threadpool(
@@ -247,9 +258,15 @@ async def chat_stream_endpoint(req: ChatRequest):
                 req.engagement_id, guardrail.forced_answer_prompt(req.message), req.history,
                 role=role, retrieval_query=retrieval_query, retrieved=retrieved,
             )
+            if flushed:
+                yield "\n\n"
+            retried = []
             async for token in chat_stream(retry):
+                retried.append(token)
                 yield token
-            return
+            full = "".join(retried)
+        elif not flushed and full:
+            yield full
         sources = _sources_from_retrieved(retrieved)
         usage = get_last_usage()
         model_id = _model_id()

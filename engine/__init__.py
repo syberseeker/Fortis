@@ -62,17 +62,52 @@ async def chat(
 
 
 async def chat_stream(
-    messages: List[Dict[str, str]], temperature: float = 0.2
+    messages: List[Dict[str, str]], temperature: float = 0.2,
+    max_tokens: int | None = None,
 ) -> AsyncIterator[str]:
     backend = _resolve()
     if backend == "llama":
         from engine.llama_engine import chat_stream as llama_stream
-        async for token in llama_stream(messages, temperature):
+        async for token in llama_stream(messages, temperature, max_tokens=max_tokens):
             yield token
         return
     from engine.stub_backend import chat_stream as stub_stream
     async for token in stub_stream(messages, temperature):
         yield token
+
+
+def count_prompt_tokens(text: str) -> int:
+    """Tokens `text` occupies in the active model's context. Exact (the
+    model's own tokenizer) when a llama model is loaded; otherwise a
+    deliberately conservative character estimate, so budgets computed before
+    the first load err toward fitting rather than overflowing."""
+    if _resolve() == "llama":
+        try:
+            from engine.llama_engine import count_tokens_exact
+
+            exact = count_tokens_exact(text)
+            if exact is not None:
+                return exact
+        except Exception:
+            pass
+    from core.token_utils import count_tokens_conservative
+
+    return count_tokens_conservative(text)
+
+
+def context_window() -> int:
+    """Context size of the loaded model (settings.n_ctx when none is loaded
+    or the stub backend is active)."""
+    if _resolve() == "llama":
+        try:
+            from engine.llama_engine import context_window as llama_ctx
+
+            return llama_ctx()
+        except Exception:
+            pass
+    from core.config import settings
+
+    return int(settings.n_ctx)
 
 
 async def check_model_available():

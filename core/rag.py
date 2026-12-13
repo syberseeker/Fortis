@@ -169,6 +169,109 @@ def build_context_block(engagement_id: str, query: str) -> str:
 
 _LLM_HISTORY_WINDOW = 16  # messages sent to the model, regardless of archive size
 
+# ---- Prompt budget ---------------------------------------------------------
+# Everything sent to the model must fit n_ctx together with the reply. The
+# prompt budget is min(MAX_CONTEXT_TOKENS, n_ctx - chat_max_tokens - margin);
+# the system prompt and the question are kept, retrieved excerpts come next
+# (lowest-ranked dropped first), and conversation history fills what is left
+# (oldest dropped first, long turns truncated).
+_PROMPT_SAFETY_TOKENS = 128
+_MESSAGE_OVERHEAD_TOKENS = 8  # chat-template role markers per message
+_HISTORY_MESSAGE_MAX_TOKENS = 700
+_MIN_CONTEXT_RESERVE_TOKENS = 256
+_TRUNCATION_MARKER = "\n[... truncated to fit the model's context window]"
+
+ANSWER_STYLE_INSTRUCTION = (
+    "Answer as the consultant, using the framework references above and your own "
+    "cybersecurity knowledge. Be concise: lead with the direct answer, then the key "
+    "findings or steps. Keep it under about 300 words unless the client asks for "
+    "depth, a full walkthrough, a table, a diagram or a report."
+)
+
+
+def _count(text: str) -> int:
+    try:
+        from engine import count_prompt_tokens
+
+        return count_prompt_tokens(text or "")
+    except Exception:
+        from .token_utils import count_tokens_conservative
+
+        return count_tokens_conservative(text or "")
+
+
+def prompt_budget_tokens() -> int:
+    """Tokens available for the whole chat prompt (all messages)."""
+    try:
+        from engine import context_window
+
+        n_ctx = int(context_window())
+    except Exception:
+        n_ctx = int(settings.n_ctx)
+    room = n_ctx - int(settings.chat_max_tokens) - _PROMPT_SAFETY_TOKENS
+    return max(256, min(int(settings.max_context_tokens), room))
+
+
+def _truncate_to_tokens(text: str, limit: int) -> str:
+    """Keeps the head of `text` within `limit` tokens (marker included)."""
+    if limit <= 0:
+        return ""
+    tokens = _count(text)
+    if tokens <= limit:
+        return text
+    marker_tokens = _count(_TRUNCATION_MARKER)
+    keep_tokens = max(1, limit - marker_tokens)
+    cut = text
+    for _ in range(4):
+        ratio = keep_tokens / max(1, _count(cut))
+        cut = cut[: max(1, int(len(cut) * ratio * 0.95))]
+        if _count(cut) <= keep_tokens:
+            break
+    return cut.rstrip() + _TRUNCATION_MARKER
+
+
+def _fit_context(context: str, retrieved: Optional[Dict[str, Any]], limit: int) -> str:
+    """Shrinks the retrieved-excerpts block to `limit` tokens by dropping the
+    lowest-ranked hits (from whichever list is longer) and re-rendering; a
+    block without structured hits is truncated instead."""
+    if _count(context) <= limit:
+        return context
+    user_hits = list((retrieved or {}).get("user_hits") or [])
+    framework_hits = list((retrieved or {}).get("framework_hits") or [])
+    while user_hits or framework_hits:
+        if len(user_hits) >= len(framework_hits):
+            user_hits.pop()
+        else:
+            framework_hits.pop()
+        if not user_hits and not framework_hits:
+            break
+        rendered = _format_context_block(user_hits, framework_hits)
+        if _count(rendered) <= limit:
+            return rendered
+    return _truncate_to_tokens(context, limit)
+
+
+def _fit_history(
+    history: List[Dict[str, str]], limit: int, per_message: int = _HISTORY_MESSAGE_MAX_TOKENS
+) -> List[Dict[str, str]]:
+    """Most recent turns that fit `limit` tokens; each turn is capped at
+    `per_message` tokens. The kept window never starts with an assistant
+    turn, since strict chat templates require user-first alternation."""
+    kept: List[Dict[str, str]] = []
+    used = 0
+    for entry in reversed(history):
+        content = str(entry.get("content", ""))
+        content = _truncate_to_tokens(content, per_message)
+        cost = _count(content) + _MESSAGE_OVERHEAD_TOKENS
+        if used + cost > limit:
+            break
+        kept.append({**entry, "content": content})
+        used += cost
+    kept.reverse()
+    while kept and kept[0].get("role") == "assistant":
+        kept.pop(0)
+    return kept
+
 
 def build_chat_messages(
     engagement_id: str,
@@ -179,29 +282,37 @@ def build_chat_messages(
     retrieved: Optional[Dict[str, Any]] = None,
 ) -> List[Dict[str, str]]:
     # Persisted history can be long; the model window stays bounded to the
-    # most recent turns regardless of how much the UI sends.
+    # most recent turns regardless of how much the UI sends, and then to the
+    # token budget below.
     history = (history or [])[-_LLM_HISTORY_WINDOW:]
-    if retrieved is not None:
-        context = retrieved.get("context_block", "")
-    else:
-        context = build_context_block(
+    if retrieved is None:
+        retrieved = retrieve_for_query(
             engagement_id, retrieval_query if retrieval_query is not None else user_message
         )
+    context = retrieved.get("context_block", "")
 
     system_content = SYSTEM_PERSONA
     if role in ROLE_PRESETS:
         system_content = SYSTEM_PERSONA + "\n\n" + ROLE_PRESETS[role]
 
+    budget = prompt_budget_tokens()
+    system_cost = _count(system_content) + _MESSAGE_OVERHEAD_TOKENS
+    question_room = budget - system_cost - _MIN_CONTEXT_RESERVE_TOKENS
+    question = _truncate_to_tokens(user_message, max(64, question_room))
+    tail = (
+        f"\n\n=== Client question ===\n{question}\n\n" + ANSWER_STYLE_INSTRUCTION
+    )
+    fixed_cost = system_cost + _count(tail) + _MESSAGE_OVERHEAD_TOKENS
+    # Reserve room for the latest exchange before fitting excerpts, so a
+    # follow-up keeps its immediate context even on a small n_ctx; excerpts
+    # then take what they need and older history fills whatever is left.
+    per_message = min(_HISTORY_MESSAGE_MAX_TOKENS, budget // 10)
+    latest = _fit_history(history[-2:], budget // 4, per_message)
+    history_reserve = sum(_count(m["content"]) + _MESSAGE_OVERHEAD_TOKENS for m in latest)
+    context = _fit_context(context, retrieved, max(0, budget - fixed_cost - history_reserve))
+    history = _fit_history(history, max(0, budget - fixed_cost - _count(context)), per_message)
+
     messages = [{"role": "system", "content": system_content}]
     messages.extend(history)
-    messages.append(
-        {
-            "role": "user",
-            "content": (
-                f"{context}\n\n=== Client question ===\n{user_message}\n\n"
-                "Answer as the consultant, using the framework references above "
-                "and your own cybersecurity knowledge."
-            ),
-        }
-    )
+    messages.append({"role": "user", "content": f"{context}{tail}"})
     return messages

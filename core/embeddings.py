@@ -70,6 +70,44 @@ def _get_model():
     )
 
 
+@lru_cache(maxsize=1)
+def _embedding_tokenizer():
+    """The embedding model's own tokenizer (no weights), used to size chunks
+    so they fit the model's input window. None for the hash-stub backend or
+    when the tokenizer cannot be loaded (callers fall back to a conservative
+    character estimate)."""
+    if _BACKEND == "hash-stub":
+        return None
+    try:
+        from transformers import AutoTokenizer
+
+        return AutoTokenizer.from_pretrained(settings.embedding_model)
+    except Exception:
+        logger.warning(
+            "Embedding tokenizer unavailable; chunk sizes use a character estimate",
+            exc_info=True,
+        )
+        return None
+
+
+def count_embedding_tokens(text: str) -> int:
+    """Tokens `text` occupies in the embedding model's input (special tokens
+    excluded). Conservative character estimate when no tokenizer is loaded."""
+    if not text:
+        return 0
+    tokenizer = _embedding_tokenizer()
+    if tokenizer is None:
+        from .token_utils import count_tokens_conservative
+
+        return count_tokens_conservative(text)
+    try:
+        return len(tokenizer.encode(text, add_special_tokens=False, verbose=False))
+    except Exception:
+        from .token_utils import count_tokens_conservative
+
+        return count_tokens_conservative(text)
+
+
 def _hash_vector(text: str, dim: int = 384) -> List[float]:
     """Deterministic pseudo-embedding derived from a text hash. Same input
     always yields the same vector; unrelated to semantic content. Test/dev

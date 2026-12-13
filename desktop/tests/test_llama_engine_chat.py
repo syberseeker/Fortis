@@ -32,9 +32,9 @@ def fake_model(monkeypatch):
     return record
 
 
-def test_default_plain_chat_uses_2048(fake_model):
+def test_default_plain_chat_uses_chat_max_tokens(fake_model):
     asyncio.run(llama_engine.chat([{"role": "user", "content": "hi"}]))
-    assert fake_model[0]["max_tokens"] == 2048
+    assert fake_model[0]["max_tokens"] == llama_engine.settings.chat_max_tokens == 1024
 
 
 def test_default_json_mode_uses_3072(fake_model):

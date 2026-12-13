@@ -27,7 +27,13 @@ from core.ingestion import chunk_text_enriched, extract_text
 from core.rag import retrieve_for_query
 
 from eval import dataset as dataset_io
-from eval.metrics.retrieval import aggregate, evaluate_item
+from eval.metrics.retrieval import (
+    aggregate,
+    aggregate_scoped,
+    evaluate_item,
+    is_answerable,
+    scoped_hits,
+)
 
 CONDITIONS = [
     {"id": "basic", "rag_level": "basic"},
@@ -91,7 +97,30 @@ def _ensure_engagement(engagement_id):
     return _create_tracked(DEFAULT_CLIENT_NAME, DEFAULT_ENGAGEMENT_NAME)
 
 
+def _ensure_frameworks(log) -> int:
+    """Seeds the built-in framework corpus, as app startup does. Eval runners
+    run without the app, so a fresh data store (e.g. FORTIS_DATA_DIR=eval/.data)
+    would otherwise have an empty framework collection and every
+    framework_qa item would silently score 0. Idempotent: frameworks that
+    already have rows (including verbatim official texts) are left as-is.
+    Returns the number of framework rows after seeding."""
+    from core.frameworks import seed_all_frameworks
+
+    collection = vectorstore.framework_collection()
+    before = collection.count()
+    seed_all_frameworks()
+    after = collection.count()
+    if after > before:
+        log(f"seeded framework corpus: {after - before} controls")
+    if after == 0:
+        log("warning: framework corpus is empty; framework_qa items cannot score")
+    return after
+
+
 def _ensure_documents(engagement_id, doc_names, log) -> None:
+    """Makes the eval data store complete: the framework corpus is seeded and
+    every sample document is ingested into the eval engagement."""
+    _ensure_frameworks(log)
     present = set(vectorstore.list_engagement_files(engagement_id))
     for name in doc_names:
         if name in present:
@@ -168,6 +197,13 @@ def run_ablation(
                         retrieved["framework_hits"]
                     )
                     entry = evaluate_item(item, merged, ks)
+                    entry["kind"] = item.get("kind")
+                    entry["answerable"] = is_answerable(item)
+                    entry["scoped"] = evaluate_item(
+                        item,
+                        scoped_hits(item, retrieved["user_hits"], retrieved["framework_hits"]),
+                        ks,
+                    )
                     entry["latency_ms"] = round(latency_ms, 3)
                     entry["rerank_active"] = rerank_active
                     per_item.append(entry)
@@ -183,6 +219,7 @@ def run_ablation(
                 {
                     "id": condition["id"],
                     "aggregate": aggregate(per_item, ks),
+                    "aggregate_scoped": aggregate_scoped(per_item, ks),
                     "per_item": per_item,
                     "latency": {
                         "p50_ms": _percentile(latencies, 0.5),
@@ -302,6 +339,29 @@ def _write_summary_md(out_dir, result, manifest_report):
                 f"{agg.get('mrr', '')} | {agg.get(f'sufficiency@{k}', '')} | "
                 f"{condition['latency']['p50_ms']} | "
                 f"{condition['latency']['p95_ms']} |"
+            )
+    for k in result["ks"]:
+        lines += [
+            "",
+            f"## Source-scoped retrieval @ K={k} (answerable items only)",
+            "",
+            "doc_qa is scored on user-document hits, framework_qa on framework "
+            "hits; abstention traps are excluded. The merged tables above list "
+            "all user-document hits before any framework hit, so framework "
+            "questions cannot score there at K <= top_k_user_doc.",
+            "",
+            f"| condition | answerable recall@{k} | doc_qa recall@{k} | "
+            f"framework_qa recall@{k} | answerable ndcg@{k} | answerable mrr |",
+            "| --- | --- | --- | --- | --- | --- |",
+        ]
+        for condition in result["conditions"]:
+            scoped = condition.get("aggregate_scoped") or {}
+            answerable = scoped.get("answerable") or {}
+            lines.append(
+                f"| {condition['id']} | {answerable.get(f'recall@{k}', '')} | "
+                f"{(scoped.get('doc_qa') or {}).get(f'recall@{k}', '')} | "
+                f"{(scoped.get('framework_qa') or {}).get(f'recall@{k}', '')} | "
+                f"{answerable.get(f'ndcg@{k}', '')} | {answerable.get('mrr', '')} |"
             )
     lines += ["", "## LIMITATIONS", "", _LIMITATIONS, ""]
     with open(path, "w", encoding="utf-8") as fh:

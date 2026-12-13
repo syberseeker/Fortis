@@ -120,11 +120,14 @@ def _ablation_rows(runs):
             if not isinstance(condition, dict):
                 continue
             agg = condition.get("aggregate") or {}
+            scoped = condition.get("aggregate_scoped") or {}
             latency = condition.get("latency") or {}
             rows.append(
                 [
                     run["name"],
                     condition.get("id", "?"),
+                    _fmt(_get(scoped, "doc_qa", "recall@5")),
+                    _fmt(_get(scoped, "framework_qa", "recall@5")),
                     _fmt(_get(agg, "recall@5")),
                     _fmt(_get(agg, "ndcg@5")),
                     _fmt(_get(agg, "mrr")),
@@ -296,9 +299,19 @@ def _generate_markdown(runs, generated_at):
         "",
     ]
     lines += _table(
-        ["run", "condition", "recall@5", "ndcg@5", "mrr", "sufficiency@5", "p50 ms", "p95 ms"],
+        [
+            "run", "condition", "doc recall@5 (scoped)", "framework recall@5 (scoped)",
+            "merged recall@5", "ndcg@5", "mrr", "sufficiency@5", "p50 ms", "p95 ms",
+        ],
         _ablation_rows(runs),
     )
+    lines += [
+        "",
+        "Scoped columns rank doc_qa items against user-document hits and "
+        "framework_qa items against framework hits, abstention traps excluded; "
+        "merged columns list all document hits before any framework hit and "
+        "count traps as 0. Runs before the scoped metrics show '%s'." % _fmt(None),
+    ]
     lines += ["", "## RQ2 — Claim-level grounding (Stage A lexical, Stage B judged)", ""]
     lines += _table(
         [
@@ -377,6 +390,11 @@ def _write_csv(path, runs):
             for condition in results.get("conditions") or []:
                 for metric, value in (condition.get("aggregate") or {}).items():
                     rows.append([name, kind, condition.get("id", ""), metric, value])
+                for group, agg in (condition.get("aggregate_scoped") or {}).items():
+                    for metric, value in (agg or {}).items():
+                        rows.append(
+                            [name, kind, condition.get("id", ""), "scoped:%s:%s" % (group, metric), value]
+                        )
         elif kind == "model_sweep":
             for model in results.get("models") or []:
                 for metric, value in (model.get("aggregate") or {}).items():

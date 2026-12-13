@@ -25,3 +25,16 @@ def count_tokens(text: str) -> int:
 
 def tokens_to_chars(n_tokens: int) -> int:
     return n_tokens * _CHARS_PER_TOKEN
+
+
+# Code, JSON and config text tokenize denser than English prose (often ~3
+# chars/token on BPE vocabularies). Prompt budgets use this conservative
+# ratio when no real tokenizer is loaded, so an estimate errs toward fitting
+# the context window rather than overflowing it.
+_CONSERVATIVE_CHARS_PER_TOKEN = 3
+
+
+def count_tokens_conservative(text: str) -> int:
+    if not text:
+        return 0
+    return max(1, -(-len(text) // _CONSERVATIVE_CHARS_PER_TOKEN))

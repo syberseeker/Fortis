@@ -114,3 +114,40 @@ def test_model_wrong_refusal_is_retried(client, monkeypatch):
     assert resp.status_code == 200
     assert resp.json()["reply"] == "Here is the analysis you asked for."
     assert len(calls) == 2, "one refusal triggers exactly one forced retry"
+
+
+def test_stream_wrong_refusal_is_hidden_and_retry_persisted(client, monkeypatch):
+    """A streamed wrong refusal must not reach the user: output is held while
+    the reply could be a refusal, the forced retry is streamed instead, and
+    the retried answer (not the refusal) is what gets persisted."""
+    from core import store
+
+    calls = []
+
+    async def refusing_stream(messages, temperature=0.2):
+        full = messages[-1]["content"]
+        calls.append(full[:40])
+        if "Do not refuse" in full:
+            for piece in ("Here is ", "the streamed analysis."):
+                yield piece
+            return
+        for piece in ("I'm Fortis, a cyber", "security advisory assistant. ",
+                      "I can only help with security-related topics."):
+            yield piece
+
+    monkeypatch.setattr("core.routers.chat.chat_stream", refusing_stream)
+    eng = client.post("/engagements", json={"client_name": "G Co", "engagement_name": "Stream Retry"}).json()
+    resp = client.post("/chat/stream", json={"engagement_id": eng["id"], "message": "analyze my firewall config for risks"})
+    assert resp.status_code == 200
+    assert resp.text == "Here is the streamed analysis."
+    assert len(calls) == 2
+    turns = store.get_chat_history(eng["id"])
+    assert [t["role"] for t in turns] == ["user", "assistant"]
+    assert turns[-1]["content"] == "Here is the streamed analysis."
+
+
+def test_stream_normal_answer_is_not_held_back():
+    assert not guardrail.may_be_refusal_opening("The firewall config exposes")
+    assert guardrail.may_be_refusal_opening("I'm Fort")
+    assert guardrail.may_be_refusal_opening("")
+    assert not guardrail.may_be_refusal_opening("I'm going to walk through")

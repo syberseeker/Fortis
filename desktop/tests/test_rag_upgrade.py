@@ -150,6 +150,30 @@ def test_heuristic_condense_with_assistant_only_history_returns_message():
     assert heuristic_condense(history, "follow-up question") == "follow-up question"
 
 
+def test_heuristic_condense_leaves_standalone_question_unchanged():
+    history = [{"role": "user", "content": "what is XSS?"}, {"role": "assistant", "content": "..."}]
+    standalone = "Which CIS Controls cover secure configuration of network devices?"
+    assert heuristic_condense(history, standalone) == standalone
+
+
+def test_heuristic_condense_prepends_for_back_references():
+    history = [{"role": "user", "content": "review the nginx config"}, {"role": "assistant", "content": "..."}]
+    message = "How would I remediate those weaknesses in production?"
+    assert heuristic_condense(history, message) == "review the nginx config " + message
+
+
+def test_full_condense_skips_llm_for_standalone_question(monkeypatch):
+    import engine
+
+    async def _boom(*args, **kwargs):
+        raise AssertionError("standalone questions must not spend an LLM call")
+
+    monkeypatch.setattr(engine, "chat", _boom)
+    history = [{"role": "user", "content": "what is XSS?"}, {"role": "assistant", "content": "..."}]
+    standalone = "Which CIS Controls cover secure configuration of network devices?"
+    assert asyncio.run(condense_query(history, standalone, "full")) == standalone
+
+
 def test_condense_query_standard_matches_heuristic_without_llm(monkeypatch):
     def _boom(*args, **kwargs):
         raise AssertionError("standard tier must not call the LLM for condensation")
@@ -206,7 +230,15 @@ def test_chunk_text_enriched_plain_header():
     assert chunks[0].startswith("[From f.txt]\n")
 
 
-def test_chunk_text_enriched_multipage_headers():
+def test_chunk_text_enriched_multipage_headers(monkeypatch):
+    # Pins the legacy sizing (4 chars/token, 500/75) so this test keeps
+    # checking page-span labels rather than chunk-size arithmetic.
+    from core import embeddings
+    from core.token_utils import count_tokens
+
+    monkeypatch.setattr(embeddings, "count_embedding_tokens", count_tokens)
+    monkeypatch.setattr(config.settings, "chunk_size_tokens", 500)
+    monkeypatch.setattr(config.settings, "chunk_overlap_tokens", 75)
     para1 = "--- Page 1 ---\n" + "wordone " * 150
     para2 = "--- Page 2 ---\n" + "wordtwo " * 100
     para3 = "--- Page 3 ---\n" + "wordthree " * 100

@@ -61,6 +61,43 @@ def _seed_kwargs() -> Dict[str, int]:
 
 _STOP_TOKENS = ["<|im_end|>", "</think>"]
 
+# Grammar-constrained JSON for json_mode: llama.cpp compiles a generic JSON
+# grammar, so the model cannot emit prose, fences or trailing commas around
+# the object. A generic grammar (no schema) is used deliberately: schema
+# grammars from pydantic $defs are slow to compile and fragile across
+# llama-cpp-python versions, and SecurityReport validation still runs after.
+_JSON_RESPONSE_FORMAT = {"type": "json_object"}
+
+
+def count_tokens_exact(text: str) -> Optional[int]:
+    """Token count from the loaded model's own tokenizer, or None when no
+    model is loaded (or the tokenizer is unavailable). Cheap: tokenizing a
+    full prompt costs milliseconds, far less than one generated token."""
+    llm = _STATE.get("model")
+    if llm is None:
+        return None
+    if not text:
+        return 0
+    try:
+        return len(llm.tokenize(text.encode("utf-8", errors="ignore"), add_bos=False, special=True))
+    except Exception:
+        return None
+
+
+def context_window() -> int:
+    """The context size the loaded model actually has (it can be smaller than
+    settings.n_ctx after the low-RAM load fallback); settings.n_ctx before a
+    model is loaded."""
+    llm = _STATE.get("model")
+    if llm is not None:
+        try:
+            value = int(llm.n_ctx())
+            if value > 0:
+                return value
+        except Exception:
+            pass
+    return int(settings.n_ctx)
+
 
 _SCAN_CACHE: Optional[Tuple[float, Optional[str]]] = None
 _SCAN_TTL_SECONDS = 5.0
@@ -594,11 +631,23 @@ async def chat(
     # Resolve the default outside the executor closure: assigning to
     # max_tokens inside run() would make it a closure-local name and the
     # first read would raise UnboundLocalError.
-    limit = max_tokens if max_tokens is not None else (3072 if json_mode else 2048)
+    limit = max_tokens if max_tokens is not None else (3072 if json_mode else settings.chat_max_tokens)
 
     def run() -> str:
         t0 = time.perf_counter()
-        out = _complete(llm, messages, temperature, limit)
+        if json_mode:
+            try:
+                out = _complete(
+                    llm, messages, temperature, limit,
+                    extra={"response_format": _JSON_RESPONSE_FORMAT},
+                )
+            except TypeError:
+                # Older llama-cpp-python (or a test double) without
+                # response_format: fall back to unconstrained generation;
+                # _extract_json_text + the analysis retry still apply.
+                out = _complete(llm, messages, temperature, limit)
+        else:
+            out = _complete(llm, messages, temperature, limit)
         llm_ms = (time.perf_counter() - t0) * 1000.0
         content = out["choices"][0]["message"].get("content", "") or ""
         content = _clean(content)
@@ -620,12 +669,14 @@ async def chat(
 
 
 async def chat_stream(
-    messages: List[Dict[str, str]], temperature: float = 0.2
+    messages: List[Dict[str, str]], temperature: float = 0.2,
+    max_tokens: int | None = None,
 ):
     ensure_loaded()
     llm = _STATE["model"]
     loop = asyncio.get_running_loop()
     queue: asyncio.Queue = asyncio.Queue()
+    limit = max_tokens if max_tokens is not None else settings.chat_max_tokens
 
     def run():
         try:
@@ -635,11 +686,11 @@ async def chat_stream(
             usage: Dict[str, object] = {}
             try:
                 stream = _complete(
-                    llm, messages, temperature, 2048, stream=True,
+                    llm, messages, temperature, limit, stream=True,
                     extra={"stream_options": {"include_usage": True}},
                 )
             except TypeError:
-                stream = _complete(llm, messages, temperature, 2048, stream=True)
+                stream = _complete(llm, messages, temperature, limit, stream=True)
             in_reasoning = False
             for part in stream:
                 if not usage and part.get("usage"):

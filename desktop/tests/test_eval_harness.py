@@ -414,8 +414,9 @@ def test_run_ablation_wiring_and_determinism():
 
         for condition in first["conditions"]:
             assert set(condition) == {
-                "id", "aggregate", "per_item", "latency", "backend"
+                "id", "aggregate", "aggregate_scoped", "per_item", "latency", "backend"
             }
+            assert set(condition["aggregate_scoped"]) == {"answerable", "doc_qa", "framework_qa"}
             assert "recall@2" in condition["aggregate"]
             assert "recall@3" in condition["aggregate"]
             assert "mrr" in condition["aggregate"]
@@ -467,3 +468,61 @@ def test_ensure_engagement_recreates_canonical_eval_id():
     finally:
         vectorstore.clear_engagement(engagement_id)
         store.delete_engagement(engagement_id)
+
+
+def test_scoped_metrics_judge_each_kind_on_its_own_source():
+    """Framework questions are scored on framework hits (the merged ranking
+    puts every user hit first), and abstention traps are left out of the
+    answerable aggregate."""
+    user_hits = [{"text": f"user chunk {i}"} for i in range(6)]
+    framework_hits = [{"text": "PR.AA identity management control"}]
+    fw_item = {"id": "kb-x", "kind": "framework_qa", "evidence_anchors": ["PR.AA identity"]}
+    doc_item = {"id": "doc-x", "kind": "doc_qa", "evidence_anchors": ["user chunk 0"]}
+    trap = {"id": "ab-x", "kind": "abstention", "abstention": True, "evidence_anchors": []}
+
+    merged = metrics.evaluate_item(fw_item, user_hits + framework_hits, ks=(5,))
+    assert merged["recall@5"] == 0.0
+    scoped = metrics.evaluate_item(
+        fw_item, metrics.scoped_hits(fw_item, user_hits, framework_hits), ks=(5,)
+    )
+    assert scoped["recall@5"] == 1.0
+
+    rows = []
+    for item in (fw_item, doc_item, trap):
+        rows.append({
+            "kind": item["kind"],
+            "answerable": metrics.is_answerable(item),
+            "scoped": metrics.evaluate_item(
+                item, metrics.scoped_hits(item, user_hits, framework_hits), ks=(5,)
+            ),
+        })
+    agg = metrics.aggregate_scoped(rows, ks=(5,))
+    assert agg["answerable"]["n_items"] == 2
+    assert agg["answerable"]["recall@5"] == 1.0
+    assert agg["framework_qa"]["recall@5"] == 1.0
+    assert agg["doc_qa"]["n_items"] == 1
+
+
+def test_ensure_documents_seeds_missing_framework_corpus():
+    """Eval runners run without app startup, which normally seeds the
+    framework corpus; a fresh data store must not leave framework_qa items
+    scoring 0 against an empty collection."""
+    collection = vectorstore.framework_collection()
+    rag_ablation._ensure_frameworks(lambda message: None)
+    full = collection.count()
+    owasp = collection.get(where={"framework": "OWASP_TOP10"})["ids"]
+    assert owasp, "built-in OWASP controls are seeded"
+
+    collection.delete(ids=owasp)
+    assert collection.count() == full - len(owasp)
+
+    messages = []
+    rag_ablation._ensure_documents("seed-check-eng", [], messages.append)
+    assert collection.count() == full
+    assert sorted(collection.get(where={"framework": "OWASP_TOP10"})["ids"]) == sorted(owasp)
+    assert messages == [f"seeded framework corpus: {len(owasp)} controls"]
+
+    messages.clear()
+    rag_ablation._ensure_documents("seed-check-eng", [], messages.append)
+    assert collection.count() == full, "seeding is idempotent"
+    assert messages == []

@@ -5,6 +5,145 @@ to the current build. Each version below is tagged in git (`v0.1.0` …
 `v0.11.4`) at the commit that marks its release. Format loosely follows
 [Keep a Changelog](https://keepachangelog.com/).
 
+## [Unreleased]
+
+RAG quick wins from the performance/output-quality review. Evidence in the
+existing eval runs: 4B answers averaged ~1,310 tokens (19.6 s p50 on GPU),
+only 34–43% of sentences were grounded, and grounding did not improve with
+model size, so the prompt and retrieved context were the bottleneck rather
+than the model.
+
+### Fixed
+- **Chat prompts could overflow the model's context window.**
+  `MAX_CONTEXT_TOKENS` was defined but never enforced. The prompt (persona,
+  up to 16 history turns, ~3,300 tokens of excerpts) plus a 2,048-token
+  reply reservation outgrew `n_ctx=8192` after a few turns, and a 4096
+  context (the low-RAM fallback) could fail on the first question with
+  documents. `build_chat_messages` now budgets the whole prompt with the
+  loaded model's own tokenizer (conservative 3 chars/token estimate before a
+  model loads) against `min(MAX_CONTEXT_TOKENS, n_ctx − chat reply cap −
+  margin)`. It keeps the system prompt and question, reserves room for the
+  latest exchange, drops the lowest-ranked excerpts first, then fills older
+  history newest-first, capping long turns. An oversized pasted question is
+  truncated with a visible marker instead of crashing the model call.
+- **Chunks exceeded the embedding model's 512-token window.** Chunk sizes
+  were estimated at 4 chars/token, so code and config chunks reached
+  606–680 bge tokens and their tails were silently dropped from the
+  embedding (and from the cross-encoder's window, which contributed to the
+  reranker regression on code questions; see Measured). Chunks are now measured with the
+  embedding model's own tokenizer (default 400 tokens, 60 overlap; the
+  sample corpus now peaks at 401).
+- **Chunking cut config and JSON files mid-token.** Files without blank
+  lines (e.g. `iam-policy.json`) were split at raw character offsets, and
+  the overlap was the last N characters of the previous chunk. Oversized
+  blocks now split at line, then word boundaries (character splits only
+  for whitespace-free runs such as minified JSON or base64), overlap is made
+  of whole lines or words, and chunks remain verbatim spans of the source.
+- **Filtered dense search could return no hits for an engagement.** Many
+  identical vectors in the shared `user_documents` collection (repetitive
+  logs, boilerplate pages) degraded Chroma's filtered HNSW search for
+  *other* engagements: 5 matching rows returned 0 hits even at
+  `n_results=1000`. Exact-duplicate chunks within an upload are now indexed
+  once (`chunk_index` keeps the original position). When a filtered query
+  comes back short, it falls back to an exact search over that engagement's
+  vectors.
+- **Streamed wrong refusals were shown and the retry was not saved.** When
+  the model wrongly refused an on-topic question, `/chat/stream` streamed
+  the refusal, appended the retried answer, and skipped persistence and
+  telemetry. Output is now held back only while a reply still opens like a
+  refusal ("I'm Fortis…", "Sorry…"); normal answers stream with no added
+  delay. The retried answer replaces the refusal and is what gets saved.
+
+- **Eval runners scored framework questions against an empty corpus.** The
+  framework controls are seeded by app startup, which the runners bypass, so
+  a fresh data store (such as `FORTIS_DATA_DIR=eval/.data`) left the
+  framework collection empty. Every `framework_qa` item then silently
+  scored 0. `_ensure_documents`, shared by the ablation, grounding,
+  claim-support and model-sweep runners, now seeds the built-in corpus first
+  and logs `seeded framework corpus: N controls`. It is idempotent and leaves
+  frameworks that already have rows (including verbatim official texts)
+  untouched. Verified on a fresh store: 367 controls seeded, framework
+  recall@3 1.0 (was 0).
+
+### Changed
+- **Shorter chat answers.** Replies are capped at `FORTIS_CHAT_MAX_TOKENS`
+  (default 1024, down from 2048), and the prompt asks for a direct answer
+  first, under ~300 words unless the client asks for depth, a table, a
+  diagram or a report. Report generation keeps its 3,072-token JSON budget.
+- **Grammar-constrained JSON for reports.** `json_mode` calls pass
+  `response_format={"type": "json_object"}` to llama.cpp, so the model
+  cannot wrap the object in prose or fences. Malformed-JSON retries become
+  rare. Older builds without `response_format` fall back to the previous
+  unconstrained path.
+- **Query condensation only for follow-ups.** The standard tier prepended the
+  previous user turn to every message, which polluted retrieval after a
+  topic switch. Self-contained questions are now used as-is. Short messages,
+  continuations ("what about…", "and…") and back-references ("those", "it")
+  are still condensed. At `full`, standalone questions skip the LLM rewrite
+  entirely, and the rewrite is capped at 160 tokens.
+- **BM25 splits camelCase identifiers.** `AllowSecretsManagerRead` or
+  `GetSecretValue` is now indexed whole *and* as its parts (allow, secrets,
+  manager, read…). A plain-language question such as "the secrets-manager
+  statement" (golden item `iam-005`) can now reach an IAM statement that
+  only names the service in identifiers. Underscore and punctuation
+  splitting is unchanged.
+- **Source-scoped retrieval metrics in the eval harness.** The merged ranking
+  lists every document hit before any framework hit, so framework questions
+  scored 0 at recall@5 and 1.0 at recall@10 in every mode, and abstention
+  traps counted as 0. The ablation runner now also records
+  `aggregate_scoped`: doc questions scored on document hits, framework
+  questions on framework hits, traps excluded. `summary.md`, the RQ1 table
+  in `eval/report.py` and `report.csv` show the scoped figures next to the
+  legacy merged ones.
+- `.env.example` documents `FORTIS_CHAT_MAX_TOKENS`, `CHUNK_SIZE_TOKENS` and
+  `CHUNK_OVERLAP_TOKENS`.
+
+### Measured
+RAG ablation on the golden set (51 items, bge-small, framework corpus
+seeded), old code versus this change. Doc questions are scored on
+document hits. Framework questions are scored on framework hits (scoped
+recall@3 is 1.0 at `standard` after the change).
+
+| level | doc recall@3 | doc recall@5 | doc MRR | doc nDCG@5 | p50 |
+| --- | --- | --- | --- | --- | --- |
+| standard, before | 0.928 | 0.946 | 0.887 | 0.605 | 5 ms |
+| **standard, after** | **0.928** | **0.946** | **0.892** | **0.648** | 7 ms |
+| basic, before | 0.928 | 0.955 | 0.821 | 0.554 | 17 ms |
+| basic, after | 0.824 | 0.919 | 0.830 | 0.571 | 17 ms |
+| full + rerank, before | 0.883 | 0.883 | 0.820 | 0.555 | 6.5 s |
+| full + rerank, after | 0.865 | 0.919 | 0.836 | 0.609 | 4.9 s |
+
+- The default `standard` level keeps its recall and ranks evidence higher
+  (nDCG@5 +0.043), now with every chunk inside the embedder's window.
+- Dense-only `basic` loses recall@3 (0.928 → 0.824): smaller chunks carry
+  less surrounding context for a pure vector match. It is not the default;
+  parent/child (small-to-big) retrieval is the planned remedy.
+- With chunks now fitting its window, the cross-encoder improves over its
+  old self (recall@5 0.883 → 0.919), but it still does not beat `standard`
+  and costs ~4.9 s per query on CPU. It stays opt-in.
+- **Evaluated and dropped:** prefixing queries with bge's retrieval
+  instruction lowered doc recall (standard recall@3 0.901 vs 0.878 without
+  vs with; basic recall@5 0.919 vs 0.874), so it is not applied.
+- The corpus is small (≈22 document chunks, 37 doc questions): one question
+  moves recall by 0.027. Treat these as directional.
+
+### Upgrade notes
+- Chunking changes apply to documents uploaded from now on. Re-upload
+  existing engagement documents (or re-ingest the eval engagement) to get
+  the new chunk boundaries. Old chunks keep working but stay oversized.
+- Baselines recorded before this change (answer length, latency, grounding)
+  are not directly comparable with new runs.
+
+### Tests
+- 24 new offline tests: prompt-budget fitting, chunk boundaries and sizes,
+  JSON grammar request, engine token helpers, BM25 identifier splitting
+  (including the `iam-005` regression), follow-up detection, the stream
+  refusal retry, duplicate collapse, the exact-search fallback, scoped eval
+  metrics and framework seeding in the eval runners. Suite 458 → 482.
+- The 1 MB ingestion stress test now uses numbered lines, since identical
+  repeated lines collapse to one chunk by design. A dedicated test covers
+  the repetitive-document case.
+
 ## [0.11.4] — 2026-12-11
 
 ### Added

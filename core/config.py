@@ -125,9 +125,19 @@ class Settings:
     db_path: str = os.getenv("DB_PATH", os.path.join(DATA_DIR, "engagements.sqlite3"))
 
     # ---- RAG budgets ----
+    # Upper bound on the chat PROMPT (system + history + retrieved excerpts +
+    # question). The effective budget is the smaller of this and
+    # n_ctx - chat_max_tokens - a safety margin, so the reply always has room.
     max_context_tokens: int = _env_int("MAX_CONTEXT_TOKENS", "6000")
-    chunk_size_tokens: int = _env_int("CHUNK_SIZE_TOKENS", "500")
-    chunk_overlap_tokens: int = _env_int("CHUNK_OVERLAP_TOKENS", "75")
+    # Hard cap on chat reply length (tokens). The prompt also asks for
+    # concise answers; this cap is the backstop. Reports (json_mode) keep
+    # their own larger default.
+    chat_max_tokens: int = _env_int("FORTIS_CHAT_MAX_TOKENS", "1024")
+    # Chunk sizes are measured in EMBEDDING-model tokens (bge-small reads at
+    # most 512). 400 leaves room for the "[From file — page N]" header and,
+    # at rerank time, for the query inside the cross-encoder's 512 window.
+    chunk_size_tokens: int = _env_int("CHUNK_SIZE_TOKENS", "400")
+    chunk_overlap_tokens: int = _env_int("CHUNK_OVERLAP_TOKENS", "60")
     top_k_user_doc: int = _env_int("TOP_K_USER_DOC", "6")
     top_k_framework: int = _env_int("TOP_K_FRAMEWORK", "4")
 

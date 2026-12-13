@@ -154,3 +154,40 @@ def aggregate(per_item_results, ks) -> dict:
         round(sum(ranks) / len(ranks), 4) if ranks else None
     )
     return out
+
+
+# ---- Source-scoped scoring ---------------------------------------------------
+# The merged ranking lists every user-document hit before every framework
+# hit, so a framework question can never score at k <= top_k_user_doc no
+# matter how well the framework retriever ranked, and abstention traps (no
+# anchors) score 0 by construction. Scoped scoring ranks each answerable item
+# against the source it is about and leaves abstention items out.
+
+SCOPED_KINDS = ("doc_qa", "framework_qa")
+
+
+def scoped_hits(item, user_hits, framework_hits) -> list:
+    """The ranking an item should be judged on: user-document hits for
+    doc_qa, framework hits for framework_qa, both (merged) otherwise."""
+    kind = (item or {}).get("kind")
+    if kind == "doc_qa":
+        return list(user_hits or [])
+    if kind == "framework_qa":
+        return list(framework_hits or [])
+    return list(user_hits or []) + list(framework_hits or [])
+
+
+def is_answerable(item) -> bool:
+    item = item or {}
+    return not item.get("abstention") and item.get("kind") != "abstention"
+
+
+def aggregate_scoped(per_item_results, ks) -> dict:
+    """Aggregates of the per-item "scoped" results: "answerable" over every
+    non-abstention item, plus one entry per kind in SCOPED_KINDS. Rows need
+    "kind", "answerable" and "scoped" keys (see rag_ablation)."""
+    rows = [r for r in (per_item_results or []) if "error" not in r and "scoped" in r]
+    out = {"answerable": aggregate([r["scoped"] for r in rows if r.get("answerable")], ks)}
+    for kind in SCOPED_KINDS:
+        out[kind] = aggregate([r["scoped"] for r in rows if r.get("kind") == kind], ks)
+    return out

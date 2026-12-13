@@ -77,6 +77,26 @@ def is_offtopic_refusal(reply: str) -> bool:
     return any(m in lowered for m in _REFUSAL_MARKERS)
 
 
+# Openings a (wrong) model refusal starts with. While a streamed reply could
+# still be one of these, the chat stream holds output back so a refusal that
+# triggers the forced retry is never shown to the user; any other opening is
+# streamed immediately.
+_REFUSAL_OPENERS = (
+    "i'm fortis", "i am fortis", "as fortis", "fortis is", "sorry", "i'm sorry",
+    "i am sorry", "i can only", "i can't", "i cannot", "unfortunately",
+)
+REFUSAL_HOLD_CHARS = 240
+
+
+def may_be_refusal_opening(text: str) -> bool:
+    """True while `text` (a reply prefix) is still compatible with a refusal
+    opening, so a streaming caller should keep buffering."""
+    head = " ".join((text or "").split()).lower().lstrip("*_#> ")
+    if not head:
+        return True
+    return any(o.startswith(head) or head.startswith(o) for o in _REFUSAL_OPENERS)
+
+
 def forced_answer_prompt(original_request: str) -> str:
     """Retry instruction appended when the model wrongly refuses an on-topic
     security question."""

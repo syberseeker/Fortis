@@ -114,8 +114,12 @@ def test_one_mb_document_ingestion_and_retrieval(client):
     and be retrievable via both the dense and hybrid paths."""
     eng = _make_engagement(client, "Big Doc Co", "One MB Doc")
 
-    line = "Firewall rule allows port 443 from admin subnet zzstressmarker.\n"
-    big_text = line * (1024 * 1024 // len(line))
+    # Numbered lines keep the content unique: exact-duplicate chunks are
+    # collapsed at ingestion (see test_repetitive_document_dedupes_...).
+    line = "Firewall rule 000000 allows port 443 from admin subnet zzstressmarker.\n"
+    big_text = "".join(
+        line.replace("000000", f"{i:06d}") for i in range(1024 * 1024 // len(line))
+    )
     assert len(big_text) >= 1024 * 1024 - len(line)
 
     resp = client.post(
@@ -166,6 +170,62 @@ def test_one_mb_document_report_generation(client, call_log):
     download = client.get(data["download_url"])
     assert download.status_code == 200
     assert download.content[:2] == b"PK"
+
+
+def test_repetitive_document_dedupes_and_keeps_other_engagements_retrievable(client):
+    """A document made of one repeated line chunks into identical texts. Only
+    one copy is indexed, and a small engagement added afterwards must still
+    get full dense results: many identical vectors in the shared collection
+    used to make Chroma's filtered HNSW search return no hits for it."""
+    big = _make_engagement(client, "Repeat Co", "Repetitive Log")
+    line = "Firewall rule allows port 443 from admin subnet zzrepeatmarker.\n"
+    resp = client.post(
+        "/upload",
+        files={"file": ("repeat.log", io.BytesIO((line * 20000).encode()), "text/plain")},
+        data={"engagement_id": big["id"]},
+    )
+    assert resp.status_code == 200
+    assert 1 <= resp.json()["chunks_indexed"] <= 3
+
+    small = _make_engagement(client, "Repeat Co", "Small After")
+    for j in range(5):
+        client.post(
+            "/upload",
+            files={"file": (f"s{j}.txt", io.BytesIO(f"small doc {j} port {80 + j}".encode()), "text/plain")},
+            data={"engagement_id": small["id"]},
+        )
+    hits = vectorstore.query_user_documents(small["id"], "small doc port", 3)
+    assert len(hits) == 3
+    assert all(h["metadata"]["engagement_id"] == small["id"] for h in hits)
+
+
+def test_exact_fallback_when_filtered_dense_search_comes_back_short(client, monkeypatch):
+    """If Chroma's filtered query returns fewer hits than requested, the
+    engagement is searched exactly instead."""
+    eng = _make_engagement(client, "Fallback Co", "Short Dense")
+    for j in range(4):
+        client.post(
+            "/upload",
+            files={"file": (f"f{j}.txt", io.BytesIO(f"fallback doc {j} tls".encode()), "text/plain")},
+            data={"engagement_id": eng["id"]},
+        )
+    real_query = vectorstore._user_docs.query
+
+    class _ShortCollection:
+        def __getattr__(self, name):
+            return getattr(real_collection, name)
+
+        def query(self, **kwargs):
+            out = real_query(**kwargs)
+            return {k: [v[0][:0]] if isinstance(v, list) and v and isinstance(v[0], list) else v
+                    for k, v in out.items()}
+
+    real_collection = vectorstore._user_docs
+    monkeypatch.setattr(vectorstore, "_user_docs", _ShortCollection())
+    hits = vectorstore.query_user_documents(eng["id"], "fallback doc tls", 3)
+    assert len(hits) == 3
+    assert all(h["metadata"]["engagement_id"] == eng["id"] for h in hits)
+    assert all(isinstance(h["distance"], float) for h in hits)
 
 
 # ---- Many engagement creation calls ----------------------------------------
