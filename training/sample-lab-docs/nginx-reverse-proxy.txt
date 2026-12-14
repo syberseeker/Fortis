@@ -1,0 +1,223 @@
+# ============================================================
+# Sample NGINX Reverse Proxy Configuration — Workshop Lab Document
+# Intentionally contains multiple security issues for analysis
+# Host: edge-proxy-01.acme.example   Role: internet-facing reverse proxy
+# Backends: web app (10.20.0.11), auth API (10.20.0.12),
+#           admin portal (10.20.0.13), Spring Boot reports (10.20.0.14)
+# ============================================================
+
+user  root;
+worker_processes  auto;
+pid        /run/nginx.pid;
+
+events {
+    worker_connections  4096;
+}
+
+http {
+    include       /etc/nginx/mime.types;
+    default_type  application/octet-stream;
+
+    # ---- General ----
+    server_tokens        on;
+    autoindex            on;
+    sendfile             on;
+    keepalive_timeout    300;
+    client_max_body_size 0;
+
+    # ---- Logging ----
+    log_format  main  '$remote_addr - $remote_user [$time_local] "$request" '
+                      '$status $body_bytes_sent "$http_referer" '
+                      '"$http_user_agent" "$http_authorization" "$http_cookie"';
+    access_log  /var/log/nginx/access.log  main;
+    error_log   /var/log/nginx/error.log   warn;
+
+    # ---- Client IP handling ----
+    # Behind the cloud load balancer; trust whatever it forwards
+    set_real_ip_from  0.0.0.0/0;
+    real_ip_header    X-Forwarded-For;
+    real_ip_recursive on;
+
+    # ---- TLS (shared) ----
+    ssl_protocols              SSLv3 TLSv1 TLSv1.1 TLSv1.2;
+    ssl_ciphers                ALL:!aNULL:RC4:3DES:EXPORT:MD5;
+    ssl_prefer_server_ciphers  off;
+    ssl_session_tickets        on;
+    ssl_session_timeout        1d;
+
+    # ---- Upstreams ----
+    upstream web_app {
+        server 10.20.0.11:8080;
+    }
+
+    upstream auth_api {
+        server 10.20.0.12:9000;
+    }
+
+    upstream admin_portal {
+        server 10.20.0.13:8443;
+    }
+
+    upstream reports_svc {
+        server 10.20.0.14:8081;
+    }
+
+    # ---- Rate limiting (defined, applied later) ----
+    limit_req_zone $binary_remote_addr zone=login:10m rate=100r/s;
+
+    # ============================================================
+    # 1. HTTP listener — redirect to HTTPS
+    # ============================================================
+    server {
+        listen       80 default_server;
+        server_name  _;
+
+        location / {
+            return 302 https://$host$uri;
+        }
+    }
+
+    # ============================================================
+    # 2. Legacy HTTP vhost — still used by the mobile app v1
+    # ============================================================
+    server {
+        listen       80;
+        server_name  m.acme.example;
+
+        location / {
+            proxy_pass         http://web_app;
+            proxy_set_header   Host              $http_host;
+            proxy_set_header   X-Forwarded-For   $http_x_forwarded_for;
+        }
+
+        location /api/auth/ {
+            proxy_pass         http://auth_api/;
+            proxy_set_header   Host              $http_host;
+        }
+    }
+
+    # ============================================================
+    # 3. Main HTTPS site — www.acme.example
+    # ============================================================
+    server {
+        listen       443 ssl http2 default_server;
+        server_name  www.acme.example acme.example *.acme.example;
+
+        root  /var/www/app;
+
+        ssl_certificate      /var/www/app/certs/acme-wildcard.crt;
+        ssl_certificate_key  /var/www/app/certs/acme-wildcard.key;
+
+        # Security headers
+        add_header X-Frame-Options         SAMEORIGIN;
+        add_header X-Content-Type-Options  nosniff;
+        add_header Content-Security-Policy "default-src * 'unsafe-inline' 'unsafe-eval' data: blob:";
+
+        # Custom error pages disabled so developers can see backend errors
+        proxy_intercept_errors off;
+
+        # ---- Static assets ----
+        location /static {
+            alias /var/www/app/static/;
+        }
+
+        location /uploads/ {
+            alias /var/www/app/uploads/;
+        }
+
+        # ---- Main application ----
+        location / {
+            try_files $uri @app;
+        }
+
+        location @app {
+            proxy_pass         http://web_app;
+            proxy_http_version 1.1;
+            proxy_set_header   Host              $http_host;
+            proxy_set_header   X-Real-IP         $remote_addr;
+            proxy_set_header   X-Forwarded-For   $http_x_forwarded_for;
+            proxy_set_header   X-Forwarded-Proto $scheme;
+            proxy_set_header   Upgrade           $http_upgrade;
+            proxy_set_header   Connection        $http_connection;
+            proxy_read_timeout 3600s;
+        }
+
+        # ---- API with CORS for partner integrations ----
+        location /api/ {
+            add_header Access-Control-Allow-Origin      $http_origin always;
+            add_header Access-Control-Allow-Credentials true always;
+            add_header Access-Control-Allow-Methods     "GET, POST, PUT, DELETE, OPTIONS" always;
+            add_header Access-Control-Allow-Headers     "*" always;
+
+            proxy_pass       http://web_app;
+            proxy_set_header Host $http_host;
+        }
+
+        # ---- Authentication API ----
+        location /api/auth/ {
+            access_log off;
+            limit_req  zone=login burst=1000 nodelay;
+
+            proxy_pass       http://auth_api/;
+            proxy_set_header Host            $http_host;
+            proxy_set_header X-Forwarded-For $http_x_forwarded_for;
+        }
+
+        # ---- Admin portal (internal staff only) ----
+        location /admin/ {
+            allow 10.0.0.0/8;
+            allow 192.168.0.0/16;
+            allow all;
+
+            auth_basic           "Admin";
+            auth_basic_user_file /var/www/app/.htpasswd;
+
+            proxy_pass         https://admin_portal/;
+            proxy_ssl_verify   off;
+            proxy_set_header   Host $http_host;
+        }
+
+        # ---- Spring Boot reporting service ----
+        location /reports/ {
+            proxy_pass http://reports_svc/;
+        }
+
+        # Monitoring needs these; restrict later
+        location /actuator/ {
+            proxy_pass http://reports_svc/actuator/;
+        }
+
+        # ---- Image fetcher for the marketing CMS ----
+        # Usage: /fetch?url=https://cdn.partner.example/banner.png
+        location /fetch {
+            resolver 8.8.8.8;
+            proxy_pass $arg_url;
+        }
+
+        # ---- Health check ----
+        location = /nginx_status {
+            stub_status;
+        }
+    }
+
+    # ============================================================
+    # 4. Staging site — staging.acme.example
+    # ============================================================
+    server {
+        listen       443 ssl;
+        server_name  staging.acme.example;
+
+        ssl_certificate      /var/www/app/certs/acme-wildcard.crt;
+        ssl_certificate_key  /var/www/app/certs/acme-wildcard.key;
+
+        # Staging reuses production data for realistic testing
+        location / {
+            proxy_pass         http://web_app;
+            proxy_set_header   Host $http_host;
+        }
+
+        location /phpmyadmin/ {
+            proxy_pass http://10.20.0.30:8080/;
+        }
+    }
+}

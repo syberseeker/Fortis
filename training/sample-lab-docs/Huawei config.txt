@@ -1,0 +1,73 @@
+<Huawei> system-view
+[Huawei] firewall zone trust
+[Huawei-zone-trust] priority 14
+[Huawei-zone-trust] quit
+[Huawei] firewall zone untrust
+[Huawei-zone-untrust] priority 1
+[Huawei-zone-untrust] quit
+[Huawei] firewall interzone trust untrust
+[Huawei-interzone-trust-untrust] firewall enable
+[Huawei-interzone-trust-untrust] quit
+[Huawei] vlan 100 
+[Huawei-vlan100] quit
+[Huawei] interface vlanif 100 
+[Huawei-Vlanif100] ip address 10.38.1.1 24 
+[Huawei-Vlanif100] quit       
+[Huawei] interface ethernet 2/0/0
+[Huawei-Ethernet2/0/0] port link-type access  
+[Huawei-Ethernet2/0/0] port default vlan 100 
+[Huawei-Ethernet2/0/0] quit  
+[Huawei] interface vlanif 100 
+[Huawei-Vlanif100] zone trust
+[Huawei-Vlanif100] quit
+[Huawei] interface gigabitethernet 3/0/0
+[Huawei-GigabitEthernet3/0/0] ip address 10.39.2.1 24 
+[Huawei-GigabitEthernet3/0/0] zone untrust
+[Huawei-GigabitEthernet3/0/0] quit
+[Huawei] acl 3102
+[Huawei-acl-adv-3102] rule permit tcp source 10.39.2.3 0.0.0.0 destination 10.38.1.2 0.0.0.0
+[Huawei-acl-adv-3102] rule permit tcp source 10.39.2.3 0.0.0.0 destination 10.38.1.3 0.0.0.0
+[Huawei-acl-adv-3102] rule permit tcp source 10.39.2.3 0.0.0.0 destination 10.38.1.4 0.0.0.0
+[Huawei-acl-adv-3102] rule deny ip
+[Huawei-acl-adv-3102] quit
+[Huawei] firewall interzone trust untrust
+[Huawei-interzone-trust-untrust] packet-filter 3102 inbound
+[Huawei-interzone-trust-untrust] quit
+[Huawei] display firewall interzone trust untrust 
+interzone trust untrust                                                         
+ firewall enable                                                                
+ packet-filter default deny inbound                                             
+ packet-filter default permit outbound                                          
+ packet-filter 3102 inbound   
+#                                                                               
+ vlan batch 100                                                       
+#                                                                               
+acl number 3102                                                                 
+ rule 5 permit tcp source 10.39.2.3 0 destination 10.38.1.2 0                 
+ rule 10 permit tcp source 10.39.2.3 0 destination 10.38.1.3 0                
+ rule 15 permit tcp source 10.39.2.3 0 destination 10.38.1.4 0                
+ rule 20 deny ip                                                                
+#
+interface Vlanif100  
+ ip address 10.38.1.1 255.255.255.0    
+ zone trust                                         
+# 
+firewall zone trust                                                             
+ priority 14                                                                    
+#                                                                               
+firewall zone untrust                                                           
+ priority 1                                                                     
+#                                                                               
+firewall interzone trust untrust                                                
+ firewall enable                                                                
+ packet-filter 3102 inbound                                                     
+#                                                                               
+interface Ethernet2/0/0
+ port link-type access                                                          
+ port default vlan 100                                                          
+#                                                                               
+interface GigabitEthernet3/0/0
+ ip address 10.39.2.1 255.255.255.0
+ zone untrust
+#
+return  
